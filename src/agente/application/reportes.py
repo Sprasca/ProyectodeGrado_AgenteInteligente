@@ -98,7 +98,9 @@ def consolidar_reporte(
     except ConsolidacionBloqueadaError as exc:
         # RF06 1.a: el manual pide notificar al contador; hasta la Fase 5, un WARNING con el número pendiente.
         log.warning("Reporte %s de la jornada %s suspendido (%s): %s", tipo, jornada, quien, exc)
-        _notificar(notificaciones, causa_consolidacion_bloqueada(jornada, exc.pendientes, tipo.value))
+        if exc.pendientes:
+            # Solo las alertas las resuelve el contador; las facturas en la cola del LLM salen solas.
+            _notificar(notificaciones, causa_consolidacion_bloqueada(jornada, exc.pendientes, tipo.value))
         raise
     except SinTransaccionesError as exc:
         log.info("Reporte %s de la jornada %s (%s): %s", tipo, jornada, quien, exc)

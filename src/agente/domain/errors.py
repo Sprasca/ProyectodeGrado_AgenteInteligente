@@ -100,14 +100,26 @@ class DocumentoInvalidoError(ErrorDeDominio):
 
 
 class ConsolidacionBloqueadaError(ErrorDeDominio):
-    """Hay transacciones EN_ALERTA sin resolver en la jornada (RF06 1.a): no se consolida."""
+    """
+    Hay transacciones EN_ALERTA sin resolver (RF06 1.a) o facturas en la cola del LLM (EN_COLA_LLM) en la
+    jornada: no se consolida.
+    """
 
-    def __init__(self, pendientes: int) -> None:
-        super().__init__(
-            f"No se puede consolidar: hay {pendientes} transacción(es) EN_ALERTA sin resolver en la jornada. "
-            "El contador debe resolverlas (aprobar, corregir o rechazar) antes de consolidar."
-        )
+    def __init__(self, pendientes: int, en_clasificacion: int = 0) -> None:
+        partes = []
+        if pendientes:
+            partes.append(
+                f"hay {pendientes} transacción(es) EN_ALERTA sin resolver en la jornada. El contador debe "
+                "resolverlas (aprobar, corregir o rechazar) antes de consolidar."
+            )
+        if en_clasificacion:
+            partes.append(
+                f"{en_clasificacion} facturas en clasificación (esperan la sugerencia del LLM en la cola). Se "
+                "podrá consolidar cuando salgan de la cola."
+            )
+        super().__init__("No se puede consolidar: " + " Además, ".join(partes) if partes else "No se puede consolidar.")
         self.pendientes = pendientes
+        self.en_clasificacion = en_clasificacion
 
 
 class SinTransaccionesError(ErrorDeDominio):

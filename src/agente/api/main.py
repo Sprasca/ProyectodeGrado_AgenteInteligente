@@ -185,8 +185,9 @@ app.add_exception_handler(ExportacionFallidaError, _manejador(500))
 
 @app.exception_handler(ConsolidacionBloqueadaError)
 def _consolidacion_bloqueada(_: Request, exc: ConsolidacionBloqueadaError) -> JSONResponse:
-    """RF06 1.a: informa el número de transacciones EN_ALERTA pendientes."""
-    return JSONResponse(status_code=409, content={"detail": str(exc), "pendientes": exc.pendientes})
+    """RF06 1.a: informa el número de transacciones EN_ALERTA pendientes y de facturas en la cola del LLM."""
+    contenido = {"detail": str(exc), "pendientes": exc.pendientes, "en_clasificacion": exc.en_clasificacion}
+    return JSONResponse(status_code=409, content=contenido)
 
 
 @app.exception_handler(DatosInvalidosError)

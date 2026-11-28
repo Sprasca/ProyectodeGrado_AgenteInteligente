@@ -5,6 +5,10 @@ revisar() en cada vuelta. Cuando pasa la HORA_CIERRE de una jornada (leída de l
 hace UN SOLO intento de generar su reporte de CIERRE, sin usuario y con corte a esa hora. Si el proceso no
 estaba corriendo a esa hora, hace ese mismo intento al arrancar, con el corte original.
 
+Si a la HORA_CIERRE la jornada tiene facturas en la cola del LLM (EN_COLA_LLM), el intento espera a que la
+cola de esa jornada se vacíe y entonces se hace (no es un reintento: es esperar a que termine la clasificación;
+cada factura sale de la cola en COLA_LLM_MAX_MINUTOS como mucho).
+
 Sin reintentos: si la jornada queda sin reporte de cierre (alertas sin resolver, descuadre, error), se
 registra la notificación técnica JORNADA_SIN_CIERRE para el ADMIN (siempre que la jornada haya recibido
 alguna transacción sin contar las RECHAZADAS; si todas están en alerta, también), con el número de alertas
@@ -48,6 +52,7 @@ class CierreProgramado:
         self.notificaciones = notificaciones
         self._ahora = ahora
         self._jornada_revisada: date | None = None
+        self._esperando: date | None = None  # jornada cuyo cierre espera a la cola del LLM (para el log)
 
     def revisar(self) -> bool:
         """Si terminó una jornada que este proceso no ha revisado, hace su único intento. True si lo hizo."""
@@ -60,6 +65,8 @@ class CierreProgramado:
         jornada = ultima_jornada_terminada(ahora, horario.hora_cierre)
         if self._jornada_revisada == jornada:
             return False
+        if self._en_clasificacion(jornada):
+            return False  # espera a que la cola del LLM de la jornada se vacíe; aún no es el intento
         self._jornada_revisada = jornada  # un solo intento, también si la base no responde
         corte = corte_de_la_jornada(jornada, horario.hora_cierre)
         try:
@@ -77,6 +84,20 @@ class CierreProgramado:
             log.exception("ALERTA TÉCNICA: falló el cierre programado de la jornada %s.", jornada)
             self._alertar(jornada, f"error al consolidar: {exc}", corte)
         return True
+
+    def _en_clasificacion(self, jornada: date) -> bool:
+        try:
+            pendientes = self.reportes.resumen_jornada(jornada).en_clasificacion
+        except RepositorioNoDisponibleError:
+            return False  # el intento registra que la base no responde
+        if pendientes and self._esperando != jornada:
+            self._esperando = jornada
+            log.info(
+                "Cierre programado de la jornada %s: esperando %d factura(s) en clasificación (cola del LLM).",
+                jornada,
+                pendientes,
+            )
+        return bool(pendientes)
 
     def _intentar(self, jornada: date, horario: Horario, ahora: datetime) -> None:
         corte = corte_de_la_jornada(jornada, horario.hora_cierre)
