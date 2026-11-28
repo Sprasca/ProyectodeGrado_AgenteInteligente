@@ -102,3 +102,15 @@ def test_otras_fallas_son_error_groq():
 def test_el_sdk_no_reintenta():
     cliente = modulo._cliente_groq("clave-falsa-de-prueba", 5)
     assert cliente.max_retries == 0
+
+
+def test_el_modelo_por_defecto_es_el_de_env_example(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from agente.config import Settings
+
+    monkeypatch.chdir(tmp_path)  # sin .env
+    monkeypatch.delenv("GROQ_MODELO", raising=False)
+    ejemplo = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
+    (linea,) = [x for x in ejemplo.splitlines() if x.startswith("GROQ_MODELO=")]
+    assert Settings().groq_modelo == linea.split("=", 1)[1] == "openai/gpt-oss-20b"
