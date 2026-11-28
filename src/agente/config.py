@@ -74,6 +74,14 @@ class Settings:
             obtener("RECEPCION_ESPERA_ESTABILIDAD", "1"), "RECEPCION_ESPERA_ESTABILIDAD"
         )
 
+        # Clasificación inteligente (RF03): base de conocimiento del PUC con embeddings locales (pgvector).
+        self.embeddings_modelo = obtener(
+            "EMBEDDINGS_MODELO", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+        ).strip()
+        self.embeddings_cache = Path(obtener("EMBEDDINGS_CACHE", str(RAIZ / ".cache" / "fastembed")))
+        self.descripciones_puc = Path(
+            obtener("DESCRIPCIONES_PUC", str(self.directorio_puc / "descripciones_puc.csv"))
+        )
         # Notificaciones por correo (RF04), canal OPCIONAL: solo con SMTP_HOST y SMTP_REMITENTE. Sin ellas,
         # solo la bandeja de la aplicación, sin errores.
         self.smtp_host = obtener("SMTP_HOST", "").strip()

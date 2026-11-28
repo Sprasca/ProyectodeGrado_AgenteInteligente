@@ -1,0 +1,100 @@
+"""Base de conocimiento del PUC (RF03): fragmentos con texto oficial y reglas, huella, indexación periódica."""
+
+import logging
+from pathlib import Path
+
+import pytest
+from embeddings_falsos import EmbeddingsFalsos, vector_falso
+
+from agente.application.conocimiento import IndexacionPeriodica
+from agente.domain.conocimiento import (
+    TextoOficial,
+    cuentas_de_ingreso,
+    fragmentos,
+    huella,
+    similitud_coseno,
+    texto_fragmento,
+)
+from agente.infrastructure.conocimiento.embeddings import DIMENSIONES, ErrorEmbeddings
+from agente.infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
+
+RAIZ = Path(__file__).resolve().parents[2]
+OFICIAL_4135 = TextoOficial(
+    "4135",
+    "COMERCIO AL POR MAYOR Y AL POR MENOR",
+    "Registra el valor de los ingresos obtenidos por el ente económico en las actividades de compra, venta.",
+    "a. Por la cancelación de saldos al cierre del ejercicio.",
+    "a. Por el valor de los ingresos por venta\nb. Otro ítem",
+    "b Por el valor de los ajustes por inflación.",
+)
+
+
+def test_el_fragmento_lleva_el_texto_oficial_y_las_reglas_activas(catalogo):
+    texto = texto_fragmento("4135", catalogo, OFICIAL_4135)
+    lineas = texto.splitlines()
+    assert lineas[0] == "Cuenta 4135: COMERCIO AL POR MAYOR Y AL POR MENOR."
+    assert "Nombre en el catálogo: COMERCIO AL POR MAYOR." in lineas
+    assert f"Descripción: {OFICIAL_4135.descripcion}" in lineas
+    assert "Dinámica, créditos: a. Por el valor de los ingresos por venta; b. Otro ítem" in lineas
+    assert "Dinámica, débitos: a. Por la cancelación de saldos al cierre del ejercicio." in lineas
+    assert "Dinámica: b Por el valor de los ajustes por inflación." in lineas
+    (regla,) = [r for r in catalogo.reglas if r.cuenta_ingreso == "4135"]
+    assert any(linea.startswith(f"Regla {regla.codigo}: {regla.descripcion}. Palabras clave: ") for linea in lineas)
+
+
+def test_sin_texto_oficial_solo_el_catalogo_y_las_reglas(catalogo):
+    texto = texto_fragmento("1105", catalogo, None)
+    assert texto == "Cuenta 1105: CAJA."  # nada inventado
+
+
+def test_un_fragmento_por_cuenta_y_las_candidatas_de_ingreso(catalogo):
+    todos = fragmentos(catalogo, {})
+    assert [f.codigo for f in todos] == sorted(c.codigo for c in catalogo.cuentas)
+    ingreso = cuentas_de_ingreso(catalogo)
+    assert "4135" in ingreso and "1105" not in ingreso and "4175" not in ingreso  # 4175 es DEBITO
+
+
+def test_la_huella_cambia_con_el_texto_o_el_modelo():
+    assert huella("a", "m1") == huella("a", "m1")
+    assert huella("a", "m1") != huella("b", "m1")
+    assert huella("a", "m1") != huella("a", "m2")
+
+
+def test_los_textos_oficiales_del_csv(tmp_path):
+    oficiales = cargar_textos_oficiales(RAIZ / "data" / "puc" / "descripciones_puc.csv")
+    assert oficiales["4135"].nombre_oficial == "COMERCIO AL POR MAYOR Y AL POR MENOR"
+    assert "ente económico" in oficiales["4135"].descripcion
+    assert oficiales["110505"].descripcion_de_la_cuenta == "1105"  # una subcuenta usa la de su cuenta
+    assert cargar_textos_oficiales(tmp_path / "no-existe.csv") == {}
+
+
+def test_el_generador_falso_es_determinista_y_parecido_por_palabras():
+    assert len(vector_falso("venta de mercancía")) == DIMENSIONES
+    assert vector_falso("Venta de mercancía") == vector_falso("venta de mercancia")
+    parecida = similitud_coseno(vector_falso("venta de mercancía"), vector_falso("mercancía para la venta"))
+    distinta = similitud_coseno(vector_falso("venta de mercancía"), vector_falso("hospedaje en hotel"))
+    assert parecida > 0.5 > distinta
+
+
+def test_la_indexacion_periodica_respeta_el_intervalo_y_no_detiene_el_proceso(caplog):
+    reloj = [0.0]
+    llamadas = []
+
+    def indexar():
+        llamadas.append(reloj[0])
+        if len(llamadas) == 2:
+            raise ErrorEmbeddings("sin modelo")
+
+    tarea = IndexacionPeriodica(indexar, intervalo=60, reloj=lambda: reloj[0])
+    assert tarea.revisar() is True
+    reloj[0] = 30
+    assert tarea.revisar() is False
+    reloj[0] = 61
+    with caplog.at_level(logging.ERROR, logger="agente.conocimiento"):
+        assert tarea.revisar() is True
+    assert llamadas == [0.0, 61] and "sin modelo" in caplog.text
+
+
+def test_el_generador_falso_puede_fallar():
+    with pytest.raises(ErrorEmbeddings):
+        EmbeddingsFalsos(falla=True).vectores(["x"])

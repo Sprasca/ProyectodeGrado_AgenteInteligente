@@ -45,3 +45,24 @@ def como():
 
 # Atajos para las pruebas existentes de la API.
 CONTADOR, AUXILIAR, ADMIN = Rol.CONTADOR, Rol.AUXILIAR, Rol.ADMIN
+
+
+@pytest.fixture(autouse=True)
+def sin_modelo_de_embeddings_real(monkeypatch):
+    """
+    Ninguna prueba carga ni descarga el modelo de embeddings real: si algo pide el generador por defecto
+    (indexar, precalentar, clasificar), recibe uno que falla con un mensaje claro.
+    """
+    import agente.infrastructure.conocimiento.embeddings as embeddings
+
+    class Prohibido:
+        modelo = "prohibido-en-las-pruebas"
+
+        def vectores(self, textos):
+            raise embeddings.ErrorEmbeddings("el modelo de embeddings real está prohibido en las pruebas")
+
+        def precalentar(self):
+            self.vectores(["x"])
+
+    monkeypatch.setattr(embeddings, "generador_por_defecto", lambda: Prohibido())
+

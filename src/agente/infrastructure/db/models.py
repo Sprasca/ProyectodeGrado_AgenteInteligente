@@ -25,7 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-EMBEDDING_DIM = 384  # modelo multilingüe pequeño local (Sprint 2)
+EMBEDDING_DIM = 384  # paraphrase-multilingual-MiniLM-L12-v2 (fastembed, local)
 
 
 class Base(DeclarativeBase):
@@ -40,6 +40,24 @@ class CuentaPUCModel(Base):
     naturaleza: Mapped[str] = mapped_column(String(10))
 
 
+class FragmentoPUCModel(Base):
+    """
+    Base de conocimiento del PUC (RF03): un fragmento por cuenta, con su texto (oficial del Decreto 2650 más
+    las reglas activas) y su vector. huella = SHA-256 del texto y del modelo: si no coincide, está desactualizado.
+    """
+
+    __tablename__ = "fragmento_puc"
+
+    cuenta_codigo: Mapped[str] = mapped_column(
+        ForeignKey("cuenta_puc.codigo", name="fk_fragmento_puc_cuenta"), primary_key=True
+    )
+    texto: Mapped[str] = mapped_column(Text)
+    modelo: Mapped[str] = mapped_column(String(200))
+    huella: Mapped[str] = mapped_column(String(64))
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ReglaClasificacionModel(Base):
     __tablename__ = "regla_clasificacion"
     __table_args__ = (CheckConstraint("origen IN ('csv', 'contador')", name="ck_regla_clasificacion_origen"),)
@@ -50,8 +68,6 @@ class ReglaClasificacionModel(Base):
     palabras_clave: Mapped[list[str]] = mapped_column(ARRAY(String))
     descripcion: Mapped[str] = mapped_column(Text, default="")
     activa: Mapped[bool] = mapped_column(Boolean, default=True)
-    # Se llena en el Sprint 2 (RAG sobre el PUC)
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # "csv": la creó sembrar_puc.py desde data/puc; "contador": la creó el contador por la API.
@@ -106,6 +122,11 @@ class TransaccionModel(Base):
     # Jornada contable a la que pertenece: la del día si llegó antes de la HORA_CIERRE de Colombia, si no la
     # del día siguiente. Se fija al recibirla: cambiar el horario no la mueve.
     fecha_jornada: Mapped[date] = mapped_column(Date, index=True)
+    # Tiempos de la clasificación (RF03; menos de 3 s, p. 32 del manual), en milisegundos: total desde que el
+    # documento está leído hasta la clasificación propuesta, y lo que tomaron el LLM y los embeddings.
+    duracion_clasificacion_ms: Mapped[int | None] = mapped_column(nullable=True)
+    duracion_llm_ms: Mapped[int | None] = mapped_column(nullable=True)
+    duracion_embeddings_ms: Mapped[int | None] = mapped_column(nullable=True)
 
     partidas: Mapped[list["PartidaModel"]] = relationship(back_populates="transaccion", cascade="all, delete-orphan")
 
