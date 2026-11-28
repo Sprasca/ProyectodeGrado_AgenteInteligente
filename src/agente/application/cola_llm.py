@@ -68,7 +68,7 @@ class ColaLLM(Protocol):
         """
         ...
 
-    def registrar_falla(self, transaccion_id, error: str, proximo_intento_en: datetime) -> None:
+    def registrar_falla(self, transaccion_id, error: str, proximo_intento_en: datetime, ahora: datetime) -> None:
         """Un error inesperado al atender la factura: cuenta como intento y espera (nunca traba la cola)."""
         ...
 
@@ -166,7 +166,7 @@ class TrabajadorColaLLM:
                 return Paso(False, ESPERA_SIN_TRABAJO_S)
             espera = espera_creciente(cabeza.intentos + 1)
             self.cola.registrar_falla(
-                cabeza.transaccion_id, f"Error inesperado: {exc}", ahora + timedelta(seconds=espera)
+                cabeza.transaccion_id, f"Error inesperado: {exc}", ahora + timedelta(seconds=espera), ahora
             )
             return Paso(False, espera)
 

@@ -173,16 +173,37 @@ class ContratoColaLLM:
         assert self.tipos("contador") == [(T.TRANSACCION_EN_ALERTA, False)]
         assert self.cola.pendientes() == 0
 
-    def test_al_superar_los_minutos_en_cola_sale_sin_consultar_a_groq(self):
+    def test_los_minutos_corren_desde_el_primer_intento_y_al_superarlos_sale_sin_volver_a_consultar(self):
         id_ = self.encolar()
-        groq = GroqFalso(self.catalogo, "4145")
-        self.avanzar(31 * 60)
-        assert self.trabajador(groq).paso().atendida and groq.llamadas == 0
+        groq = GroqFalso(self.catalogo, LimiteGroq("429", espera=40 * 60), "4145")  # Groq pide esperar 40 min
+        trabajador = self.trabajador(groq)
+        self.avanzar(20 * 60)  # 20 minutos esperando el turno: no gastan el límite
+        paso = trabajador.paso()  # primer intento: 429
+        assert not paso.atendida and paso.espera == pytest.approx(30 * 60)  # despierta en su límite, no a los 40
+        assert self.cola.cabeza().primer_intento_en == self.ahora
+        self.avanzar(29 * 60)
+        assert not trabajador.paso().atendida and self.estado(id_) is EstadoTransaccion.EN_COLA_LLM
+        self.avanzar(60)
+        assert trabajador.paso().atendida and groq.llamadas == 1  # vencida: no vuelve a consultar
         t = self.repo.obtener(id_)
-        assert t.estado is EstadoTransaccion.EN_ALERTA
-        assert any("en 30 minutos en la cola" in m for m in t.motivos_alerta)
-        assert t.duracion_cola_ms >= 31 * 60 * 1000
+        assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
+        assert any("en 30 minutos desde su primer intento" in m and "429" in m for m in t.motivos_alerta)
+        assert t.duracion_cola_ms >= 50 * 60 * 1000
         assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, False)]
+
+    def test_en_una_cola_larga_esperar_el_turno_no_gasta_el_limite(self):
+        """La última factura espera más de COLA_LLM_MAX_MINUTOS antes de su primer intento y recibe sugerencia."""
+        ids = [self.encolar() for _ in range(6)]
+        trabajador = self.trabajador(GroqFalso(self.catalogo, "4145"), PoliticaCola(max_minutos=30))
+        for _ in ids:
+            assert trabajador.paso().atendida
+            self.avanzar(10 * 60)  # cada factura le cuesta 10 minutos a la cola (esperas de Groq)
+        ultima = self.repo.obtener(ids[-1])
+        assert ultima.duracion_cola_ms >= 50 * 60 * 1000  # esperó 50 minutos su turno, más que el límite
+        for id_ in ids:
+            t = self.repo.obtener(id_)
+            assert t.estado is EstadoTransaccion.EN_ALERTA and t.detalle_lineas[0]["cuenta_ingreso"] == "4145"
+        assert self.tipos("admin") == []  # ninguna salió sin sugerencia
 
     # --- configuración inválida: clave (401) o modelo inexistente (404) ----------------------------------------
 
@@ -218,7 +239,7 @@ class ContratoColaLLM:
         error, _ = configuracion
         groq = GroqFalso(self.catalogo, error)
         trabajador = self.trabajador(groq, PoliticaCola(max_minutos=30, max_intentos=2))
-        for _ in range(40):
+        for _ in range(200):
             if not self.cola.pendientes():
                 break
             paso = trabajador.paso()
@@ -227,9 +248,10 @@ class ContratoColaLLM:
         for id_ in (primera, segunda):
             t = self.repo.obtener(id_)
             assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
-            assert any("en 30 minutos en la cola" in m for m in t.motivos_alerta)
-        assert any(str(error) in m for m in self.repo.obtener(primera).motivos_alerta)  # la cabeza lo intentó
-        assert 25 <= groq.llamadas <= 31  # se probó cada minuto; max_intentos=2 no aplica
+            assert any("en 30 minutos desde su primer intento" in m and str(error) in m for m in t.motivos_alerta)
+        # Cada una tuvo sus 30 minutos desde su primer intento (la segunda empezó cuando salió la primera), con un
+        # intento por minuto; max_intentos=2 no aplica a la configuración inválida.
+        assert 55 <= groq.llamadas <= 62
         admin = self.tipos("admin")
         assert admin.count((T.LLM_NO_DISPONIBLE, False)) == 3  # la de configuración y una por factura sin sugerencia
 

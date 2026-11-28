@@ -54,6 +54,7 @@ class FilaCola:
     proximo_intento_en: datetime
     intentos: int = 0
     ultimo_error: str | None = None
+    primer_intento_en: datetime | None = None
 
 
 class RepositorioMemoria:

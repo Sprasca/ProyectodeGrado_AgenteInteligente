@@ -1,8 +1,9 @@
 """Cola del LLM (RF03): lo que se decide de una factura EN_COLA_LLM en cada intento.
 
 Un trabajador atiende la cola en orden de llegada. En cada intento la factura:
-- se termina (Terminar): la clasificación con la sugerencia del LLM, o sin ella si superó COLA_LLM_MAX_MINUTOS
-  en la cola o COLA_LLM_MAX_INTENTOS fallos (429 y fallas transitorias);
+- se termina (Terminar): la clasificación con la sugerencia del LLM, o sin ella si pasaron COLA_LLM_MAX_MINUTOS
+  desde su PRIMER intento (esperar el turno no gasta el límite) o acumuló COLA_LLM_MAX_INTENTOS fallos (429 y
+  fallas transitorias);
 - o espera (Reintentar): lo que indique Groq en el 429, una espera creciente si no lo indica, o la pausa de la
   cola completa si la clave es inválida (401, que no cuenta como intento).
 Mientras la cabeza espera, toda la cola espera: el límite de Groq es de la cuenta, no de la factura.
@@ -50,6 +51,7 @@ class ItemCola:
     ultimo_error: str | None
     contenido: bytes
     tipo: TipoDocumento
+    primer_intento_en: datetime | None = None  # None: todavía espera su turno
 
 
 @dataclass(frozen=True)
@@ -79,12 +81,22 @@ def espera_creciente(intentos: int) -> float:
     return min(ESPERA_MAXIMA_S, ESPERA_BASE_S * 2 ** max(0, intentos - 1))
 
 
-def limite_en_cola(item: ItemCola, politica: PoliticaCola) -> datetime:
-    return item.encolada_en + timedelta(minutes=politica.max_minutos)
+def limite_en_cola(item: ItemCola, politica: PoliticaCola) -> datetime | None:
+    """COLA_LLM_MAX_MINUTOS desde el primer intento; None si aún no le ha tocado (esperar el turno no cuenta)."""
+    if item.primer_intento_en is None:
+        return None
+    return item.primer_intento_en + timedelta(minutes=politica.max_minutos)
 
 
 def vencida(item: ItemCola, ahora: datetime, politica: PoliticaCola) -> bool:
-    return ahora >= limite_en_cola(item, politica)
+    limite = limite_en_cola(item, politica)
+    return limite is not None and ahora >= limite
+
+
+def hasta_cuando_espera(item: ItemCola, politica: PoliticaCola) -> datetime:
+    """La cabeza espera hasta su próximo intento, o hasta su límite si llega antes."""
+    limite = limite_en_cola(item, politica)
+    return item.proximo_intento_en if limite is None else min(item.proximo_intento_en, limite)
 
 
 def ms_en_cola(item: ItemCola, ahora: datetime) -> int:
@@ -93,7 +105,10 @@ def ms_en_cola(item: ItemCola, ahora: datetime) -> int:
 
 def motivo_por_tiempo(item: ItemCola, politica: PoliticaCola) -> str:
     error = f" Último error: {item.ultimo_error}" if item.ultimo_error else ""
-    return f"No se obtuvo la sugerencia del LLM en {politica.max_minutos:g} minutos en la cola.{error}"
+    return (
+        f"No se obtuvo la sugerencia del LLM en {politica.max_minutos:g} minutos desde su primer intento en la cola."
+        f"{error}"
+    )
 
 
 def motivo_por_intentos(intentos: int, error: str) -> str:

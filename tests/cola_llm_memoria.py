@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 from repositorio_memoria import RepositorioMemoria
@@ -13,7 +14,7 @@ from agente.domain.cola_llm import (
     Paso,
     PoliticaCola,
     Reintentar,
-    limite_en_cola,
+    hasta_cuando_espera,
     vencida,
 )
 from agente.domain.enums import TipoNotificacion
@@ -43,6 +44,7 @@ class ColaLLMMemoria:
             fila.ultimo_error,
             documento.contenido,
             documento.tipo,
+            fila.primer_intento_en,
         )
 
     def atender_siguiente(
@@ -55,8 +57,12 @@ class ColaLLMMemoria:
             return Paso(False, ESPERA_SIN_TRABAJO_S)
         item = self._item(id_)
         if item.proximo_intento_en > ahora and not vencida(item, ahora, politica):
-            hasta = min(item.proximo_intento_en, limite_en_cola(item, politica))
+            hasta = hasta_cuando_espera(item, politica)
             return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
+        fila = self.repo.cola[id_]
+        if fila.primer_intento_en is None:  # desde aquí corre COLA_LLM_MAX_MINUTOS
+            fila.primer_intento_en = ahora
+            item = replace(item, primer_intento_en=ahora)
         desenlace = atender(item, ahora)
         notificaciones = self.repo.notificaciones
         for aviso in desenlace.avisos:
@@ -67,7 +73,8 @@ class ColaLLMMemoria:
             fila.intentos += 1 if desenlace.cuenta_como_intento else 0
             fila.proximo_intento_en = desenlace.proximo_intento_en
             fila.ultimo_error = desenlace.error
-            return Paso(False, max(0.05, (desenlace.proximo_intento_en - ahora).total_seconds()))
+            hasta = hasta_cuando_espera(replace(item, proximo_intento_en=desenlace.proximo_intento_en), politica)
+            return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
         despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
         self.repo.terminar_en_cola(id_, desenlace.resultado, despues)
         if desenlace.groq_respondio and notificaciones is not None:
@@ -75,12 +82,15 @@ class ColaLLMMemoria:
                 notificaciones.atender_causa(TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
         return Paso(True, 0)
 
-    def registrar_falla(self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime) -> None:
+    def registrar_falla(
+        self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime
+    ) -> None:
         fila = self.repo.cola.get(transaccion_id)
         if fila is not None:
             fila.intentos += 1
             fila.ultimo_error = error
             fila.proximo_intento_en = proximo_intento_en
+            fila.primer_intento_en = fila.primer_intento_en or ahora
 
     def cabeza(self) -> ItemCola | None:
         id_ = self._cabeza_id()

@@ -8,14 +8,16 @@ Bloqueo, en cada vuelta del trabajador (una transacción de base de datos):
    trabajadores nunca procesan la misma factura.
 3. Groq se consulta dentro de esa transacción (como mucho GROQ_TIMEOUT); el desenlace (transacción clasificada,
    evento CLASIFICADA, notificaciones y borrado de la fila, o la próxima espera) se guarda en el mismo COMMIT.
-Las esperas (429, espera creciente, pausa por clave inválida) nunca ocurren con la transacción abierta: quedan
-en proximo_intento_en y el trabajador duerme fuera de ella.
+Las esperas (429, espera creciente, pausa por clave o modelo inválidos) nunca ocurren con la transacción abierta:
+quedan en proximo_intento_en y el trabajador duerme fuera de ella. primer_intento_en se fija en el primer intento:
+desde ahí corre COLA_LLM_MAX_MINUTOS.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -28,7 +30,7 @@ from ...domain.cola_llm import (
     Paso,
     PoliticaCola,
     Reintentar,
-    limite_en_cola,
+    hasta_cuando_espera,
     vencida,
 )
 from ...domain.enums import EstadoTransaccion, TipoDocumento, TipoEvento, TipoNotificacion
@@ -47,7 +49,13 @@ CANDADO_COLA_LLM = 6_100_301
 
 
 def datos_de_cola(item: ItemCola) -> dict:
-    return {"encolada_en": item.encolada_en.isoformat(), "intentos": item.intentos, "ultimo_error": item.ultimo_error}
+    primer = item.primer_intento_en.isoformat() if item.primer_intento_en else None
+    return {
+        "encolada_en": item.encolada_en.isoformat(),
+        "primer_intento_en": primer,
+        "intentos": item.intentos,
+        "ultimo_error": item.ultimo_error,
+    }
 
 
 class ColaLLMSQL:
@@ -68,6 +76,7 @@ class ColaLLMSQL:
             ultimo_error=fila.ultimo_error,
             contenido=documento.contenido,
             tipo=TipoDocumento(documento.tipo),
+            primer_intento_en=fila.primer_intento_en,
         )
 
     def atender_siguiente(
@@ -83,8 +92,11 @@ class ColaLLMSQL:
                 return Paso(False, ESPERA_SIN_TRABAJO_S)
             item = self._item(sesion, fila)
             if item.proximo_intento_en > ahora and not vencida(item, ahora, politica):
-                hasta = min(item.proximo_intento_en, limite_en_cola(item, politica))
+                hasta = hasta_cuando_espera(item, politica)
                 return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
+            if fila.primer_intento_en is None:  # desde aquí corre COLA_LLM_MAX_MINUTOS
+                fila.primer_intento_en = ahora
+                item = replace(item, primer_intento_en=ahora)
             desenlace = atender(item, ahora)
             for aviso in desenlace.avisos:
                 notificar_en_sesion(sesion, aviso)
@@ -92,7 +104,8 @@ class ColaLLMSQL:
                 fila.intentos += 1 if desenlace.cuenta_como_intento else 0
                 fila.proximo_intento_en = desenlace.proximo_intento_en
                 fila.ultimo_error = desenlace.error
-                return Paso(False, max(0.05, (desenlace.proximo_intento_en - ahora).total_seconds()))
+                hasta = hasta_cuando_espera(replace(item, proximo_intento_en=desenlace.proximo_intento_en), politica)
+                return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
             t = sesion.get(TransaccionModel, item.transaccion_id, options=[selectinload(TransaccionModel.partidas)])
             aplicar_clasificacion(t, desenlace.resultado)
             despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
@@ -107,13 +120,17 @@ class ColaLLMSQL:
                     atender_en_sesion(sesion, TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
             return Paso(True, 0)
 
-    def registrar_falla(self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime) -> None:
+    def registrar_falla(
+        self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime
+    ) -> None:
         with transaccion_bd(self._fabrica) as sesion:
             fila = sesion.get(ColaLLMModel, transaccion_id, with_for_update=True)
             if fila is not None:
                 fila.intentos += 1
                 fila.ultimo_error = error
                 fila.proximo_intento_en = proximo_intento_en
+                # El intento fallido se deshizo con su transacción: también fue su primer intento.
+                fila.primer_intento_en = fila.primer_intento_en or ahora
 
     def cabeza(self) -> ItemCola | None:
         with transaccion_bd(self._fabrica) as sesion:
