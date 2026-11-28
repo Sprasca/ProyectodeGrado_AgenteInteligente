@@ -46,7 +46,14 @@ from ...domain.transacciones import (
 # transaccion_bd y RepositorioNoDisponibleError viven en .conexion; se reexportan aquí (los importan otros módulos).
 from .conexion import RepositorioNoDisponibleError, transaccion_bd
 from .horario import horario_vigente
-from .models import CuentaPUCModel, DocumentoModel, EventoTransaccionModel, PartidaModel, TransaccionModel
+from .models import (
+    ColaLLMModel,
+    CuentaPUCModel,
+    DocumentoModel,
+    EventoTransaccionModel,
+    PartidaModel,
+    TransaccionModel,
+)
 from .notificaciones import atender_en_sesion, notificar_en_sesion
 
 
@@ -287,6 +294,7 @@ def columnas_de_tiempo(resultado: ResultadoClasificacion) -> dict[str, int | Non
         "duracion_clasificacion_ms": tiempos.total_ms if tiempos else None,
         "duracion_llm_ms": tiempos.llm_ms if tiempos else None,
         "duracion_embeddings_ms": tiempos.embeddings_ms if tiempos else None,
+        "duracion_cola_ms": tiempos.cola_ms if tiempos else None,
     }
 
 
@@ -442,7 +450,13 @@ class RepositorioSQL:
                     )
                 recepcion = datos_recepcion(resultado, documento, canal)
                 sesion.add(nuevo_evento(t.id, TipoEvento.RECIBIDA, usuario_id, despues=recepcion))
-                sesion.add(nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado)))
+                if resultado.estado is EstadoTransaccion.EN_COLA_LLM:
+                    # El evento CLASIFICADA (y la notificación, si queda en alerta) los registra la cola al terminar.
+                    sesion.add(ColaLLMModel(transaccion_id=t.id, encolada_en=recibida, proximo_intento_en=recibida))
+                else:
+                    sesion.add(
+                        nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
+                    )
                 sesion.flush()
                 if resultado.estado is EstadoTransaccion.EN_ALERTA:
                     # RF04: en la misma transacción que la factura (o queda todo, o no queda nada).

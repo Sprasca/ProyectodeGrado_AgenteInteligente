@@ -10,7 +10,7 @@ from pathlib import Path
 from ..config import get_settings
 from ..domain.clasificador import clasificar, emparejar_linea
 from ..domain.conocimiento import FragmentoRecuperado, TextoOficial, cuentas_de_ingreso, texto_para_llm
-from ..domain.enums import EstadoLinea
+from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposClasificacion
@@ -127,6 +127,11 @@ class Cronometro:
 
 def _ms(desde: float) -> int:
     return round((time.perf_counter() - desde) * 1000)
+
+
+def necesita_llm(factura: Factura, catalogo: CatalogoPUC) -> bool:
+    """Alguna línea que ninguna regla reconoce (las AMBIGUA no van al LLM: las resuelve el contador)."""
+    return any(emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA for linea in factura.lineas)
 
 
 def decidir_lineas_sin_regla(
@@ -249,15 +254,29 @@ def clasificar_hibrido(
     usar_nlp: bool = True,
     contexto: ContextoNLP | None = None,
     relanzar_llm: bool = False,
+    diferir_llm: bool = False,
 ) -> ResultadoClasificacion:
     """
     Reglas primero; para las líneas SIN_REGLA, la base de conocimiento del PUC y el LLM (RF03). El resultado
     lleva los tiempos (total, LLM y embeddings); clasificar_documento suma al total la lectura del documento.
+
+    diferir_llm=True (factura que se va a guardar): si alguna línea necesita al LLM, no se consulta ahora; el
+    resultado queda EN_COLA_LLM, con las reglas ya aplicadas, y la cola del LLM lo termina (cola_llm.py).
     """
     inicio = time.perf_counter()
     catalogo = catalogo or catalogo_por_defecto()
     settings = get_settings()
     umbral = umbral if umbral is not None else settings.umbral_confianza
+    if usar_nlp and diferir_llm and factura.es_venta and necesita_llm(factura, catalogo):
+        reglas = clasificar(factura, catalogo, umbral, metodo_confianza=settings.metodo_confianza)
+        return replace(
+            reglas,
+            asiento=None,
+            estado=EstadoTransaccion.EN_COLA_LLM,
+            confianza=Decimal("0"),
+            motivos_alerta=(),
+            tiempos=TiemposClasificacion(_ms(inicio)),
+        )
     decisiones: dict[str, DecisionLinea] = {}
     cronometro = Cronometro()
     if usar_nlp and factura.es_venta:

@@ -348,7 +348,7 @@ def procesador_por_defecto(usar_nlp: bool = True) -> Procesador:
 
     def procesar(contenido: bytes, nombre: str, tipo: TipoDocumento) -> uuid.UUID:
         catalogo = catalogo_por_defecto()
-        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp)
+        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp, diferir_llm=True)
         documento = DocumentoOriginal.recibido(nombre, tipo, contenido)
         repositorio = RepositorioSQL(fabrica_compartida(), catalogo)
         # Sin usuario: la recepción automática no la hace nadie (igual que la clasificación automática).

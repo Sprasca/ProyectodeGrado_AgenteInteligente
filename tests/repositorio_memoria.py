@@ -70,6 +70,7 @@ class RepositorioMemoria:
         self._eventos: list[EventoTransaccion] = []
         self._documentos: dict[uuid.UUID, DocumentoOriginal] = {}
         self._ids_evento = count(1)
+        self.cola: dict[uuid.UUID, datetime] = {}  # transacción EN_COLA_LLM → encolada_en (tabla cola_llm)
 
     def _verificar_llave_foranea(self, partidas: Sequence[Partida]) -> None:
         for p in partidas:
@@ -127,7 +128,10 @@ class RepositorioMemoria:
             self._documentos[registro.id] = replace(documento, recibido_en=datetime.now(UTC))
         recepcion = datos_recepcion(resultado, documento, canal)
         self._registrar(registro.id, TipoEvento.RECIBIDA, usuario_id, despues=recepcion)
-        self._registrar(registro.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
+        if registro.estado is EstadoTransaccion.EN_COLA_LLM:
+            self.cola[registro.id] = recibida  # como la fila de cola_llm: la cola registra CLASIFICADA al terminar
+        else:
+            self._registrar(registro.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
         if self.notificaciones is not None and registro.estado is EstadoTransaccion.EN_ALERTA:
             self.notificaciones.notificar(causa_transaccion_en_alerta(registro))
         return registro.id

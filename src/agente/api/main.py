@@ -347,7 +347,9 @@ def clasificar_archivo(
             413, f"El archivo supera el tamaño máximo de {get_settings().tamano_maximo_documento_mb} MB."
         )
     try:
-        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp)
+        # Al guardar, la consulta al LLM se difiere a la cola: responde enseguida con EN_COLA_LLM y el id.
+        # Sin guardar (vista previa), la consulta es síncrona.
+        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp, diferir_llm=guardar)
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 

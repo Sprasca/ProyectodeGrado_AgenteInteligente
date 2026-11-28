@@ -50,6 +50,7 @@ class TiemposClasificacion:
     total_ms: int
     llm_ms: int = 0
     embeddings_ms: int = 0  # vectorizar las líneas y buscar en la base de conocimiento
+    cola_ms: int | None = None  # espera en la cola del LLM antes del intento que clasificó (None: no hizo cola)
 
 
 @dataclass(frozen=True)
