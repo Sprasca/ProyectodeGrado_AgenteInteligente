@@ -61,7 +61,8 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 | `TAMANO_MAXIMO_DOCUMENTO_MB` | Tamaño máximo de un documento de factura, en MB (10). En la API, uno mayor responde **413** |
 | `UMBRAL_CONFIANZA`, `GROQ_API_KEY`, `GROQ_MODELO`, `GROQ_TIMEOUT` | Clasificación y LLM (Groq); `GROQ_TIMEOUT`: segundos de espera máxima (10) |
 | `EMBEDDINGS_MODELO`, `EMBEDDINGS_CACHE` | Modelo de embeddings local (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) y carpeta donde se descarga (`.cache/fastembed`) |
-| `RAG_K`, `SIMILITUD_MINIMA`, `TOPE_CONFIANZA_LLM` | Cuentas recuperadas por línea (10), similitud mínima de la cuenta que elige el LLM (0,45) y tope de su confianza (0,90). Ver *Clasificación inteligente* |
+| `RAG_K`, `TOPE_CONFIANZA_LLM` | Cuentas recuperadas por línea (10) y tope de la confianza de una línea decidida por el LLM (0,90). Ver *Clasificación inteligente* |
+| `LLM_APROBACION_AUTOMATICA`, `SIMILITUD_MINIMA` | `false` (por defecto): toda sugerencia del LLM queda en alerta para que la valide el contador. Con `true`, una línea del LLM puede aprobarse sola si la cuenta elegida tiene al menos `SIMILITUD_MINIMA` de similitud (0,45). Ver *Política de validación* |
 | `METODO_CONFIANZA` | Confianza de la factura: `lineas` (promedio de sus líneas, por defecto) o `valor` (ponderado por el valor de cada línea) |
 | `PRECALENTAR_EMBEDDINGS` | Cargar el modelo al arrancar la API y el vigilante (`true`) |
 | `DESCRIPCIONES_PUC` | Texto oficial del PUC (`data/puc/descripciones_puc.csv`) |
@@ -95,7 +96,7 @@ Si una partida usa una cuenta que no está en la base, guardar o corregir la tra
 1. **Reglas primero.** Una línea con una sola regla ganadora queda `CLASIFICADA` con confianza 1. Una línea `AMBIGUA` (empate entre cuentas) queda para el contador.
 2. **Base de conocimiento (RAG) para las líneas `SIN_REGLA`.** Sus descripciones se vectorizan en un lote y, con pgvector, se recuperan las `RAG_K` cuentas de ingreso (clase 4, naturaleza CRÉDITO) más parecidas.
 3. **Una sola llamada al LLM por factura**, con todas sus líneas sin regla y, para cada una, sus cuentas recuperadas con su texto. El LLM solo puede elegir entre esas: una cuenta fuera de las recuperadas se descarta.
-4. **Compuerta de similitud.** Si la similitud de la cuenta elegida es menor que `SIMILITUD_MINIMA`, la línea no se clasifica y queda en alerta con ese motivo.
+4. **Validación del contador.** Con `LLM_APROBACION_AUTOMATICA=false` (por defecto), la línea queda `CLASIFICADA_LLM` con la cuenta sugerida, pero la factura va a `EN_ALERTA` con el motivo "Línea N: sugerencia del agente pendiente de validación del contador (cuenta C para «…»)". El asiento propuesto, la sugerencia y la evidencia quedan listos para que el contador apruebe o corrija. Solo con `true` se aplica la compuerta de similitud: si la similitud de la cuenta elegida es menor que `SIMILITUD_MINIMA`, la línea no se clasifica; si no, la línea puede aprobarse sola. La similitud se calcula y se guarda en la evidencia en los dos casos. Ver *Política de validación*.
 5. **Confianza.** La de una línea decidida por el LLM es `min(confianza que reporta Groq, TOPE_CONFIANZA_LLM)`: nunca 1, como una regla única. La de la factura, según `METODO_CONFIANZA`: `lineas` (por defecto) es el promedio de sus líneas, que con solo reglas es la proporción de líneas clasificadas, el método original; `valor` pondera cada línea por su valor (**pendiente de confirmar**). Por debajo de `UMBRAL_CONFIANZA` la factura queda en alerta.
 6. **Si fallan los embeddings o el LLM**, la línea queda en alerta con el motivo ("No se pudo consultar el LLM: …", "No se pudo consultar la base de conocimiento del PUC: …"). La clasificación nunca falla por eso.
 
@@ -103,18 +104,39 @@ Si una partida usa una cuenta que no está en la base, guardar o corregir la tra
 
 **Tiempo (menos de 3 s, p. 32 del manual).** Se mide desde que el documento está leído, antes de interpretar el XML o el PDF, hasta la clasificación propuesta, y aparte el tiempo del LLM y el de los embeddings (vectorizar y buscar). Queda en `duracion_clasificacion_ms`, `duracion_llm_ms` y `duracion_embeddings_ms` de la transacción y en el evento `CLASIFICADA`; si supera 3 s queda un **WARNING** en el log `agente.clasificacion`. **Fuera de la medición:** la espera hasta que termina la copia en la carpeta de entrada (`RECEPCION_ESPERA_ESTABILIDAD`), la subida HTTP y el guardado en la base. El modelo de embeddings se carga una vez por proceso y se precalienta al arrancar la API y el vigilante (unos 3,6 s), para que la primera factura no pague la carga.
 
-**Base de conocimiento.** Un fragmento por cuenta del catálogo (`fragmento_puc`), con el código, el nombre oficial, la descripción y la dinámica oficiales del Decreto 2650 (`data/puc/descripciones_puc.csv`), el nombre en el catálogo y las descripciones y palabras clave de sus reglas activas. Nada se redacta. Su vector (384 dimensiones, fastembed con ONNX, sin PyTorch) se recalcula cuando cambia el texto, las reglas o el modelo: con `scripts/indexar_puc.py`, al sembrar y cada minuto en `scripts/recibir_facturas.py`.
+**Base de conocimiento.** Un fragmento por cuenta del catálogo (`fragmento_puc`), con el código, el nombre oficial, la descripción y la dinámica oficiales del Decreto 2650 (`data/puc/descripciones_puc.csv`), el nombre en el catálogo y las descripciones y palabras clave de sus reglas activas. Nada se redacta. De la dinámica se excluyen los ítems sobre ajustes por inflación, porque el artículo 7 del Decreto 1536 de 2007 los derogó (nota de vigencia del CSV); el CSV conserva el texto completo y solo cambia lo que se indexa. Su vector (384 dimensiones, fastembed con ONNX, sin PyTorch) se recalcula cuando cambia el texto, las reglas o el modelo: con `scripts/indexar_puc.py`, al sembrar y cada minuto en `scripts/recibir_facturas.py`.
 
 **Texto oficial del Decreto 2650 de 1993.** `uv run python scripts/extraer_puc_oficial.py` descarga la página del [gestor normativo de la CREG](https://gestornormativo.creg.gov.co/gestor/entorno/docs/decreto_2650_1993.htm) y sus notas de vigencia, guarda una copia en `data/puc/fuente_oficial/` (fuera de git; `--sin-internet` la reutiliza) y extrae, palabra por palabra, el nombre oficial, la descripción y la dinámica de las cuentas de `cuentas_ventas.csv` más 2408 y 1355. La página declara UTF-8 pero viene en Windows-1252 con entidades HTML. Una subcuenta usa la descripción de su cuenta de 4 dígitos (`descripcion_de_la_cuenta`). Los ítems de la dinámica que ocupan las dos columnas de la tabla no se pueden asignar con certeza a débitos o créditos: quedan en `dinamica_sin_columna`. Las notas de vigencia y las modificaciones por decretos posteriores (Decreto 2894 de 1994, Decreto 2116 de 1996, Decreto 95 de 1997, Decreto 1536 de 2007, que derogó los ajustes por inflación) quedan en `notas_vigencia`.
 
+**Política de validación: `LLM_APROBACION_AUTOMATICA=false`.** Toda línea decidida por el LLM va al contador. La razón es la calibración de abajo: con el catálogo actual la similitud no discrimina, porque la de la cuenta correcta (mediana 0,20) y la de la mejor cuenta equivocada (mediana 0,21) se superponen, así que una compuerta en `SIMILITUD_MINIMA` filtraría casi al azar. La aprobación automática de una línea del LLM se habilita solo después de medir con facturas reales que sus sugerencias coinciden con el contador en al menos el **80 %**, que es la prueba de aceptación de la Fase 8. Entonces hay que recalibrar `SIMILITUD_MINIMA` con esas mismas facturas.
+
 **Calibración (`scripts/medir_clasificacion.py`, 28 de noviembre de 2026). Es provisional.**
 - **Facturas usadas:** las 3 XML de prueba (`facturas/factura_comercio_contado.xml` y las de `tests/fixtures/`, todas clasificadas por regla) y 11 facturas **sintéticas** generadas desde `facturas/factura_comercio_contado.xml`, con descripciones que ninguna regla reconoce y una cuenta esperada que es un criterio provisional (por ejemplo, "Servicio de grúa para vehículos varados" → 4145, "Corte de cabello y manicure" → 4170). La lista está en el script.
-- **LLM sin medir:** la `GROQ_API_KEY` local era inválida (401), así que el tiempo y la exactitud del LLM real no se pudieron medir.
-- **Tiempos:** sin el LLM real, el total fue de 459 ms en promedio y 705 ms como máximo, con los embeddings entre 8 y 53 ms; las facturas por regla, de 0 a 43 ms. La carga del modelo, una vez por proceso, tomó 3,6 s.
-- **Similitud (independiente del LLM):** la de la cuenta esperada tuvo mediana 0,20 (de 0,07 a 0,50); la de la mejor cuenta equivocada, mediana 0,21 (hasta 0,61). **Con este modelo y estos fragmentos, la similitud no separa la cuenta correcta de las equivocadas.** Quitar la dinámica o el texto oficial del fragmento no lo resolvió (la correcta quedó primera en 2, 3 y 5 de 11 líneas, respectivamente).
-- **`SIMILITUD_MINIMA = 0,45`**, conservadora: queda por encima de 10 de las 11 mejores cuentas equivocadas, a costa de que 8 de 9 elecciones correctas también vayan al contador con la sugerencia en la evidencia.
-- **`RAG_K = 10`:** con 5, la cuenta correcta no llegó al LLM en 2 de 11 líneas. Con 10 se envían las 9 cuentas de ingreso del catálogo actual; hay que bajarlo cuando el catálogo crezca.
-- **Hay que recalibrar** con facturas reales, cuentas esperadas validadas por el contador y una clave de Groq válida.
+- **Modelos:** embeddings `paraphrase-multilingual-MiniLM-L12-v2` y LLM `openai/gpt-oss-20b` en Groq (plan gratuito), con `RAG_K=10` y la dinámica sin los ajustes por inflación.
+- **Resultados por línea sintética** (similitud coseno; posición de la cuenta esperada entre las 10 recuperadas):
+
+  | Descripción | Esperada | Similitud de la esperada (posición) | Mejor equivocada (cuenta) | Groq eligió |
+  |---|---|---|---|---|
+  | Servicio de grúa para vehículos varados | 4145 | 0,50 (1.ª) | 0,37 (4170) | 4145 |
+  | Encomienda nacional de paquetes | 4145 | 0,34 (7.ª) | 0,45 (4170) | 4145 |
+  | Venta de electrodomésticos y muebles para el hogar | 4135 | 0,15 (3.ª) | 0,20 (4170) | 4135 |
+  | Venta de cemento y varillas de construcción | 4135 | 0,13 (7.ª) | 0,21 (4155) | 4135 |
+  | Venta de calzado deportivo | 4135 | 0,19 (2.ª) | 0,21 (449002) | 4135 |
+  | Cena de gala para cien invitados | 4140 | 0,20 (3.ª) | 0,24 (4490) | 4140 |
+  | Desayuno buffet para huéspedes del hotel | 4140 | 0,39 (1.ª) | 0,13 (4215) | 4140 |
+  | Arrendamiento de bodega por un mes | 4155 | 0,20 (5.ª) | 0,26 (4490) | **4490** (similitud 0,26)¹ |
+  | Asistencia técnica en contabilidad tributaria | 4155 | 0,44 (5.ª) | 0,61 (421505) | 4155 |
+  | Corte de cabello y manicure | 4170 | 0,07 (5.ª) | 0,17 (4490) | 4170 |
+  | Lavado de alfombras y cortinas | 4170 | 0,21 (2.ª) | 0,21 (4135) | 4170 |
+
+  ¹ 4490 "Arriendos" solo existe en la base local de desarrollo (de una versión anterior del CSV, que la siembra no borra), como 241004. Para arrendamientos el contador debe decidir entre 4155, 4490 y 449002.
+
+  La cuenta esperada quedó primera por similitud en 2 de 11 líneas y entre las 10 recuperadas en las 11. Similitud de la esperada: mediana 0,20 (de 0,07 a 0,50); de la mejor equivocada: mediana 0,21 (hasta 0,61). **Groq acertó 10 de 11**, casi siempre con la cuenta esperada lejos del primer puesto por similitud: quien discrimina es el LLM, no la similitud.
+- **Con `SIMILITUD_MINIMA = 0,45`** (el valor que quedaría si se habilita la aprobación automática), solo 1 de los 10 aciertos de Groq pasaría la compuerta; el error (0,26) quedaría bloqueado.
+- **Tiempos con Groq real**, con 20 s de pausa entre facturas (`--pausa 20`) para no tocar el límite de tokens por minuto: total de 0,90 s en promedio y 2,23 s como máximo en las 14 facturas; el LLM, 1,11 s en promedio y 2,18 s como máximo; los embeddings, de 7 a 54 ms; las facturas por regla, de 0 a 41 ms. Ninguna pasó de 3 s. La carga del modelo de embeddings, una vez por proceso, tomó de 2,4 a 3,6 s.
+- **Límite de Groq en el plan gratuito:** 8.000 tokens por minuto, y cada factura pide unos 2.000 (con `RAG_K=10`). Sin pausa, desde la quinta o sexta factura seguida Groq responde 429 y el SDK espera y reintenta: en 3 pasadas seguidas (42 clasificaciones), 27 tardaron entre 9,4 y 15,6 s y una falló con el 429 (quedó en alerta con el motivo). Es decir, el requisito de menos de 3 s se cumple por factura, pero el plan gratuito admite unas 4 facturas con LLM por minuto. Para más volumen hace falta un plan de pago o menos tokens por factura (bajar `RAG_K` o acortar los fragmentos).
+- **`RAG_K = 10`:** con 5, la cuenta correcta no llegó al LLM en 2 de 11 líneas. Con 10 se envían todas las cuentas de ingreso del catálogo actual (9 en el CSV; 10 en la base local, que además tiene 4490); hay que bajarlo cuando el catálogo crezca.
+- **Hay que recalibrar** con facturas reales y cuentas esperadas validadas por el contador, y medir la coincidencia del LLM con el contador antes de habilitar `LLM_APROBACION_AUTOMATICA`.
 
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
@@ -271,21 +293,55 @@ Los eventos y el documento original no se borran en cascada con la transacción.
 - **Qué es RN07.** El manual la cita en RF06 pero no la define.
 
 #### Decisiones pendientes (Fase 6A, clasificación inteligente)
-- **Códigos del catálogo que no existen en el Decreto 2650** (según `data/puc/descripciones_puc.csv`): 111006, 111011, 1306, 130606, 130607, 1308, 130806, 130807, 143505, 170502, 171010, 24051010, 241005, 24100501, 24100502, 24100507, 24100508, 290505, 290510, 417505, 421508, 449002 y 510802.
-- **Códigos que existen con otro significado:**
-  - 1110 es BANCOS;
-  - 171004 es ORGANIZACION Y PREOPERATIVOS (en el catálogo, "Impuesto a las ventas retenido");
-  - 4215 es DIVIDENDOS Y PARTICIPACIONES (en el catálogo, "SERVICIOS VARIOS");
-  - 421505 es DE SOCIEDADES ANONIMAS Y/O ASIMILADAS;
-  - 530530 es GASTOS EN NEGOCIACION CERTIFICADOS DE CAMBIO;
-  - 1435 es MERCANCIAS NO FABRICADAS POR LA EMPRESA.
+- **Revisión del catálogo frente al Decreto 2650** (según `data/puc/descripciones_puc.csv`). En esta fase no se cambió ninguna cuenta, ningún nombre ni el orden de `cuenta_iva()`.
 
-  Se revisan en la Fase 6B, con esa tabla como base; en esta fase no se cambió ninguna cuenta ni el orden de `cuenta_iva()`.
+  | Código | Nombre en `cuentas_ventas.csv` | Nombre oficial en el decreto | Situación |
+  |---|---|---|---|
+  | 111006 | Cuenta de ahorro | — | No existe en el decreto |
+  | 111011 | Depósitos en el exterior | — | No existe en el decreto |
+  | 1306 | VENTA DE BIENES | — | No existe en el decreto |
+  | 130606 | Nacionales | — | No existe en el decreto |
+  | 130607 | Del exterior | — | No existe en el decreto |
+  | 1308 | PRESTACIÓN DE SERVICIOS | — | No existe en el decreto |
+  | 130806 | Nacionales | — | No existe en el decreto |
+  | 130807 | Del exterior | — | No existe en el decreto |
+  | 143505 | Mercancías no fabricadas por la empresa | — | No existe en el decreto |
+  | 170502 | Retención en la fuente | — | No existe en el decreto |
+  | 171010 | Impuesto industria y comercio retenido | — | No existe en el decreto |
+  | 24051010 | Autorretenciones | — | No existe en el decreto |
+  | 241005 | Impuesto al valor agregado | — | No existe en el decreto |
+  | 24100501 | Venta de bienes | — | No existe en el decreto |
+  | 24100502 | Venta de servicios | — | No existe en el decreto |
+  | 24100507 | Devoluciones en venta de bienes (DB) | — | No existe en el decreto |
+  | 24100508 | Devoluciones en venta de servicios (DB) | — | No existe en el decreto |
+  | 290505 | De clientes | — | No existe en el decreto |
+  | 290510 | Sobre contratos | — | No existe en el decreto |
+  | 417505 | Descuento obtenido condicionado al volumen (probable) | — | No existe en el decreto |
+  | 421508 | Alquiler maquinaria y equipo | — | No existe en el decreto |
+  | 449002 | Arriendos | — | No existe en el decreto |
+  | 510802 | Industria y comercio | — | No existe en el decreto |
+  | 111005 | Cuenta corriente | MONEDA NACIONAL | Existe con otro significado |
+  | 143010 | Otros productos | PRODUCTOS EXTRAIDOS Y/O PROCESADOS | Existe con otro significado |
+  | 171004 | Impuesto a las ventas retenido | ORGANIZACION Y PREOPERATIVOS | Existe con otro significado |
+  | 4215 | SERVICIOS VARIOS | DIVIDENDOS Y PARTICIPACIONES | Existe con otro significado |
+  | 421505 | Servicio de transporte | DE SOCIEDADES ANONIMAS Y/O ASIMILADAS | Existe con otro significado |
+  | 530530 | Descuentos concedidos por pronto pago no planeados | GASTOS EN NEGOCIACION CERTIFICADOS DE CAMBIO | Existe con otro significado |
+  | 1110 | DEPOSITO EN INSTITUCIONES FINANCIERAS Y COOPERATIVAS | BANCOS | Existe; el nombre difiere |
+  | 1435 | MERCADERIAS | MERCANCIAS NO FABRICADAS POR LA EMPRESA | Existe; el nombre difiere |
+  | 4135 | COMERCIO AL POR MAYOR | COMERCIO AL POR MAYOR Y AL POR MENOR | Existe; el nombre difiere |
+  | 4175 | DEVOLUCIONES, REBAJAS Y DESCUENTOS EN VENTA DE BIENES | DEVOLUCIONES EN VENTAS (DB) | Existe; el nombre difiere |
+  | 530535 | Descuentos concedidos condicionados al volumen no planeados | DESCUENTOS COMERCIALES CONDICIONADOS | Existe; el nombre difiere |
+
+  En total, 23 códigos no existen en el decreto y 6 existen con otro significado. Las demás cuentas del catálogo existen con el mismo nombre, salvo tildes, comas o abreviaturas.
+
+  **Dos opciones** (para decidir con el contador antes de la Fase 6B):
+  1. **Alinear el catálogo con el Decreto 2650:** reemplazar los códigos que no existen o que significan otra cosa por los del decreto (por ejemplo, 2408 para el IVA por pagar y 1305 para clientes), con su nombre oficial. La base de conocimiento y la evidencia quedan coherentes con el texto oficial que se indexa.
+  2. **Declarar en el manual otro plan de referencia:** si el catálogo sigue el plan de cuentas propio de la empresa o el de su ERP, el manual debe decirlo y citar su fuente. Entonces el texto del Decreto 2650 solo sirve para las cuentas que coinciden, y las demás se indexan sin texto oficial (solo el nombre y las reglas).
 - **IVA por pagar.** En el Decreto 2650 es la cuenta **2408** (IMPUESTO SOBRE LAS VENTAS POR PAGAR). El catálogo usa 241005, que no existe en el decreto.
 - **241004 y 241005.** La base local de desarrollo tiene **241004** (de una versión anterior del CSV, que la siembra no borra) y el CSV tiene **241005**. Como `cuenta_iva()` prefiere 241004, la base y el CSV registran el IVA en cuentas distintas.
 - **`METODO_CONFIANZA`** (`lineas` o `valor`): por confirmar.
 - **Cuentas esperadas de la calibración:** que el contador las valide o las reemplace por facturas reales.
-- **Calidad de la recuperación:** con los datos actuales la similitud no separa bien. Evaluar un modelo de embeddings más grande o fragmentos más cortos antes de confiar en `SIMILITUD_MINIMA` para aprobar automáticamente.
+- **Calidad de la recuperación:** con los datos actuales la similitud no separa bien. Evaluar un modelo de embeddings más grande o fragmentos más cortos antes de habilitar `LLM_APROBACION_AUTOMATICA`.
 
 ### Notificaciones (RF04)
 | Método y ruta | Descripción |
