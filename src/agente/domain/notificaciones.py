@@ -196,16 +196,25 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
     """RF04 paso 2: número de la factura, descripción de la venta y motivo de la alerta."""
     descripciones = [d["descripcion"] for d in transaccion.detalle_lineas if d.get("descripcion")]
     motivos = list(transaccion.motivos_alerta) or ["Transacción en alerta."]
+    evidencia = resumen_de_evidencia(transaccion.detalle_lineas)
     mensaje = (
         f"La factura {transaccion.numero_factura} quedó en alerta. Motivo: {' '.join(motivos)} "
         f"Venta: {'; '.join(descripciones) or '(sin descripción)'}."
     )
+    if sugeridas := [e for e in evidencia if e["cuenta_sugerida"]]:
+        mensaje += " Sugerencia del agente: " + "; ".join(
+            f"línea {e['id_linea']} → {e['cuenta_sugerida']} (similitud {e['similitud']}, confianza "
+            f"{e['confianza'] or 'descartada'})"
+            for e in sugeridas
+        ) + "."
     datos = {
         "numero_factura": transaccion.numero_factura,
         "descripcion_venta": descripciones,
         "motivos": motivos,
         "valor_total": str(transaccion.valor_total),
         "nit_adquirente": transaccion.nit_adquirente,
+        # RF05 paso 4, resumido: el detalle completo está en GET /transacciones/{id} (detalle_lineas).
+        "evidencia": evidencia,
     }
     return Causa(
         TipoNotificacion.TRANSACCION_EN_ALERTA,
@@ -215,6 +224,31 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
         transaccion_id=transaccion.id,
         fecha_jornada=transaccion.fecha_jornada,
     )
+
+
+def resumen_de_evidencia(detalle_lineas) -> list[dict[str, Any]]:
+    """Por línea que pasó por la base de conocimiento y el LLM: cuentas consultadas, la sugerida y por qué."""
+    resumen = []
+    for linea in detalle_lineas:
+        evidencia = linea.get("evidencia")
+        if not evidencia:
+            continue
+        llm = evidencia.get("llm") or {}
+        resumen.append(
+            {
+                "id_linea": linea.get("id_linea"),
+                "cuentas_consultadas": [
+                    {"cuenta": f["cuenta"], "similitud": f["similitud"]} for f in evidencia.get("fragmentos", [])
+                ],
+                "cuenta_sugerida": llm.get("cuenta") or None,
+                "similitud": evidencia.get("similitud_cuenta_elegida"),
+                "confianza": evidencia.get("confianza_linea"),
+                "justificacion": llm.get("justificacion"),
+                "resultado": evidencia.get("resultado"),
+                "motivo": evidencia.get("motivo"),
+            }
+        )
+    return resumen
 
 
 def resolucion_transaccion(accion: str, usuario_id: int | None) -> str:

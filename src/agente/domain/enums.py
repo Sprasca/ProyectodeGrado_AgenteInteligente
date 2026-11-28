@@ -33,6 +33,7 @@ class EstadoLinea(StrEnum):
     """Resultado del emparejamiento de una línea de la factura contra las reglas."""
 
     CLASIFICADA = "CLASIFICADA"
+    CLASIFICADA_LLM = "CLASIFICADA_LLM"  # sin regla; la decidió el LLM entre las cuentas recuperadas (RF03)
     SIN_REGLA = "SIN_REGLA"
     AMBIGUA = "AMBIGUA"
 

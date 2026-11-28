@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from .asiento import AsientoContable
 from .enums import EstadoLinea, EstadoTransaccion
@@ -17,6 +18,23 @@ class ClasificacionLinea:
     regla: str | None
     palabras_encontradas: tuple[str, ...]
     cuentas_candidatas: tuple[str, ...]
+    # 1 si la decidió una regla única, 0 si quedó sin clasificar; si la decidió el LLM, min(Groq, tope).
+    confianza: Decimal = Decimal("0")
+    # RF05 paso 4: fragmentos del PUC consultados, su similitud, la cuenta elegida y la justificación del LLM.
+    evidencia: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class DecisionLinea:
+    """
+    Lo que se decidió fuera de las reglas para una línea SIN_REGLA (RAG + LLM). cuenta None: no se clasificó,
+    y motivo dice por qué (falla del LLM o de los embeddings, cuenta fuera de las recuperadas, similitud baja).
+    """
+
+    cuenta: str | None
+    confianza: Decimal
+    evidencia: dict[str, Any]
+    motivo: str | None = None
 
 
 @dataclass(frozen=True)

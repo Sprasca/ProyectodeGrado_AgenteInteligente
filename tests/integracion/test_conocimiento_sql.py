@@ -67,3 +67,37 @@ def test_la_columna_embedding_de_las_reglas_ya_no_existe(base):
         ).scalars().all()
         assert "embedding" not in columnas
         assert sesion.scalars(select(FragmentoPUCModel)).all() == []
+
+
+def test_clasificacion_con_rag_sobre_postgresql_y_evidencia_guardada(base, catalogo):
+    """La búsqueda real de pgvector alimenta al LLM falso; la evidencia queda guardada y en el evento."""
+    from decimal import Decimal
+
+    from fabricas import factura
+
+    import agente.application.clasificar_con_nlp as modulo
+    from agente.domain.enums import TipoEvento
+    from agente.infrastructure.db.transacciones import RepositorioSQL
+    from agente.infrastructure.llm.groq_cliente import RespuestaLLM, SugerenciaCuenta
+
+    repo, generador, fabrica = base
+    repo.indexar(generador, OFICIALES)
+    vistas = []
+
+    def llm(consultas):
+        (consulta,) = consultas
+        vistas.extend(consulta.candidatas)
+        return RespuestaLLM("llm/falso", {consulta.id_linea: SugerenciaCuenta(cuenta="4140", confianza=0.85)})
+
+    contexto = modulo.ContextoNLP(generador, repo, llm, k=5, similitud_minima=0.0)
+    f = factura("FV-RAG-1", ("Servicio de hotelería corporativa",))  # ninguna regla la reconoce
+    resultado = modulo.clasificar_hibrido(f, catalogo, Decimal("0.80"), contexto=contexto)
+    assert "4140" in [c.codigo for c in vistas]  # pgvector la recuperó entre las 5 más parecidas
+
+    transacciones = RepositorioSQL(fabrica, catalogo)
+    id_ = transacciones.guardar(resultado)
+    (linea,) = transacciones.obtener(id_).detalle_lineas
+    assert (linea["estado"], linea["cuenta_ingreso"], linea["confianza"]) == ("CLASIFICADA_LLM", "4140", "0.850")
+    assert [f["cuenta"] for f in linea["evidencia"]["fragmentos"]] == [c.codigo for c in vistas]
+    clasificada = next(e for e in transacciones.eventos(id_) if e.tipo is TipoEvento.CLASIFICADA)
+    assert clasificada.despues["evidencia"][0]["llm"]["cuenta"] == "4140"

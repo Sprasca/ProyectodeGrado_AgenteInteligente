@@ -16,6 +16,29 @@ os.environ["CORS_ORIGENES"] = "http://permitido.test"
 get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def sin_modelo_ni_groq_reales(monkeypatch):
+    """
+    Ninguna prueba descarga el modelo de embeddings ni llama a Groq: el contexto por defecto de la
+    clasificación inteligente usa embeddings falsos, una base de conocimiento vacía y un LLM que falla.
+    Las pruebas que necesitan otro contexto lo pasan explícitamente (clasificar_hibrido(..., contexto=...)).
+    """
+    from embeddings_falsos import EmbeddingsFalsos
+
+    import agente.application.clasificar_con_nlp as modulo
+    from agente.infrastructure.llm.groq_cliente import ErrorGroq
+
+    class BaseVacia:
+        def buscar(self, vector, k, cuentas):
+            return []
+
+    def sin_llm(_consultas):
+        raise ErrorGroq("el LLM está deshabilitado en las pruebas")
+
+    contexto = modulo.ContextoNLP(generador=EmbeddingsFalsos(), base=BaseVacia(), sugeridor=sin_llm)
+    monkeypatch.setattr(modulo, "contexto_por_defecto", lambda: contexto)
+
+
 @pytest.fixture
 def catalogo() -> CatalogoPUC:
     return CatalogoPUC.desde_csv(get_settings().directorio_puc)

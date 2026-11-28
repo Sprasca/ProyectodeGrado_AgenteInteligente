@@ -20,6 +20,22 @@ def _segundos(valor: str, nombre: str) -> float:
     return segundos
 
 
+def _entero_positivo(valor: str, nombre: str) -> int:
+    if not valor.strip().isdigit() or int(valor) <= 0:
+        raise ValueError(f"{nombre} debe ser un número entero positivo, no {valor!r}.")
+    return int(valor)
+
+
+def _fraccion(valor: str, nombre: str) -> float:
+    try:
+        numero = float(valor)
+    except ValueError:
+        numero = -1.0
+    if not 0 <= numero <= 1:
+        raise ValueError(f"{nombre} debe ser un número entre 0 y 1, no {valor!r}.")
+    return numero
+
+
 class Settings:
     def __init__(self) -> None:
         valores_env: dict[str, str] = {}
@@ -82,6 +98,12 @@ class Settings:
         self.descripciones_puc = Path(
             obtener("DESCRIPCIONES_PUC", str(self.directorio_puc / "descripciones_puc.csv"))
         )
+        # Cuentas recuperadas por línea, similitud mínima de la cuenta que elige el LLM (compuerta) y tope de la
+        # confianza de una línea decidida por el LLM: min(confianza de Groq, tope).
+        self.rag_k = _entero_positivo(obtener("RAG_K", "5"), "RAG_K")
+        self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.30"), "SIMILITUD_MINIMA")
+        self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
+        self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
         # Notificaciones por correo (RF04), canal OPCIONAL: solo con SMTP_HOST y SMTP_REMITENTE. Sin ellas,
         # solo la bandeja de la aplicación, sin errores.
         self.smtp_host = obtener("SMTP_HOST", "").strip()

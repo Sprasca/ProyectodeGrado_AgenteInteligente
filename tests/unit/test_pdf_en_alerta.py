@@ -6,6 +6,7 @@ from io import BytesIO
 
 import pytest
 from autenticacion_pruebas import encabezados
+from embeddings_falsos import EmbeddingsFalsos
 from fabricas import xml_factura
 from reportlab.pdfgen import canvas
 
@@ -14,9 +15,10 @@ from agente.domain.clasificador import clasificar
 from agente.domain.enums import EstadoTransaccion, Rol
 from agente.domain.factura import MOTIVO_PDF
 from agente.domain.puc import CatalogoPUC, ReglaIngreso
+from agente.infrastructure.conocimiento.memoria import BaseConocimientoMemoria
 from agente.infrastructure.dian.lector_pdf import factura_desde_pdf
 from agente.infrastructure.dian.parser import parsear_xml
-from agente.infrastructure.llm.groq_cliente import SugerenciaCuenta
+from agente.infrastructure.llm.groq_cliente import RespuestaLLM, SugerenciaCuenta
 
 
 def pdf_factura() -> bytes:
@@ -46,10 +48,17 @@ def test_pdf_queda_en_alerta_aunque_una_regla_reconozca_todas_sus_lineas(catalog
     assert MOTIVO_PDF in resultado.motivos_alerta
 
 
-def test_pdf_queda_en_alerta_aunque_groq_clasifique_la_linea(monkeypatch, catalogo):
-    monkeypatch.setattr(modulo, "sugerir_cuenta", lambda *_: SugerenciaCuenta(cuenta="4135", confianza=0.99))
-    resultado = modulo.clasificar_hibrido(factura_desde_pdf(pdf_factura()), catalogo, Decimal("0.80"))
-    assert resultado.lineas[0].estado.value == "CLASIFICADA"
+def test_pdf_queda_en_alerta_aunque_el_llm_clasifique_la_linea(catalogo):
+    def llm(consultas):
+        sugerencia = SugerenciaCuenta(cuenta="4135", confianza=0.99)
+        return RespuestaLLM("llm/falso", {c.id_linea: sugerencia for c in consultas})
+
+    base = BaseConocimientoMemoria(catalogo, {}, EmbeddingsFalsos())
+    contexto = modulo.ContextoNLP(EmbeddingsFalsos(), base, llm, k=len(catalogo.cuentas), similitud_minima=0.0)
+    factura = factura_desde_pdf(pdf_factura())
+    resultado = modulo.clasificar_hibrido(factura, catalogo, Decimal("0.80"), contexto=contexto)
+    assert resultado.lineas[0].estado.value in ("CLASIFICADA", "CLASIFICADA_LLM")
+    assert resultado.lineas[0].cuenta_ingreso == "4135"
     assert resultado.estado is EstadoTransaccion.EN_ALERTA
     assert MOTIVO_PDF in resultado.motivos_alerta
 

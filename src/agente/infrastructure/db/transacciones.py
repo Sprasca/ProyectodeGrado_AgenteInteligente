@@ -186,6 +186,9 @@ def detalle_lineas(resultado: ResultadoClasificacion) -> list[dict[str, Any]]:
             "regla": linea.regla,
             "palabras_encontradas": list(linea.palabras_encontradas),
             "cuentas_candidatas": list(linea.cuentas_candidatas),
+            "confianza": str(linea.confianza),
+            # RF05 paso 4: fragmentos del PUC consultados, similitud, cuenta elegida y justificación del LLM.
+            "evidencia": linea.evidencia,
         }
         for linea in resultado.lineas
     ]
@@ -265,6 +268,10 @@ def datos_clasificacion(resultado: ResultadoClasificacion) -> dict[str, Any]:
         "reglas_aplicadas": list(resultado.reglas_aplicadas),
         "motivos_alerta": list(resultado.motivos_alerta),
         "partidas": partidas_a_json(resultado.asiento.partidas) if resultado.asiento is not None else [],
+        # Trazabilidad (RF08): la evidencia de las líneas que pasaron por la base de conocimiento y el LLM.
+        "evidencia": [
+            {"id_linea": linea.id_linea, **linea.evidencia} for linea in resultado.lineas if linea.evidencia
+        ],
     }
 
 
