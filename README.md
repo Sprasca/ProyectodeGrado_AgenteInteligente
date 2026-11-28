@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 5 (notificaciones, RF04) En Pruebas
+## Estado: Fase 6A (clasificación inteligente, RF03) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -20,7 +20,7 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Recepción automática desde `DIRECTORIO_ENTRADA` con watchdog (RF01) | Listo, con pruebas unitarias y de integración |
 | Caso de uso `clasificar_hibrido` (reglas + Groq para líneas sin regla) | Listo, con pruebas |
 | API HTTP (FastAPI) | Listo, con pruebas |
-| NLP + RAG con pgvector | Sprint 2, NLP en proceso de prueba |
+| Clasificación inteligente (RF03): base de conocimiento del PUC con el texto oficial del Decreto 2650, embeddings locales y pgvector, LLM entre las cuentas recuperadas, evidencia, confianza y tiempos | Listo, con pruebas unitarias y de integración; calibración provisional |
 | Reporte diario: horario de la jornada, reportes parciales y de cierre, cierre programado (RF06), exportación a XML validado con XSD (RF07), anulación | Listo, con pruebas unitarias y de integración |
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
 
@@ -37,9 +37,11 @@ cp .env.example .env
 uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 uv sync
 docker compose up -d db
-uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0011)
-uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla y retira reglas obsoletas
+uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0012)
+uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira reglas obsoletas e indexa (RF03)
 ```
+La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
+pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scripts/indexar_puc.py` después.
 
 ### Configuración (`.env`)
 | Variable | Para qué sirve |
@@ -57,7 +59,12 @@ uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla y retira
 | `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CONTRASENA`, `SMTP_REMITENTE`, `SMTP_SEGURIDAD` | Correo de las notificaciones, **opcional**. Solo se activa con `SMTP_HOST` y `SMTP_REMITENTE`; sin ellos, solo la bandeja y ningún error. `SMTP_SEGURIDAD`: `starttls` (por defecto), `ssl` o `ninguna` |
 | `CORREO_INTENTOS`, `CORREO_ESPERA_INICIAL` | Intentos por correo (3) y espera antes del segundo, en segundos (60); la espera se duplica en cada intento |
 | `TAMANO_MAXIMO_DOCUMENTO_MB` | Tamaño máximo de un documento de factura, en MB (10). En la API, uno mayor responde **413** |
-| `UMBRAL_CONFIANZA`, `GROQ_API_KEY`, `GROQ_MODELO` | Clasificación y sugerencias de Groq |
+| `UMBRAL_CONFIANZA`, `GROQ_API_KEY`, `GROQ_MODELO`, `GROQ_TIMEOUT` | Clasificación y LLM (Groq); `GROQ_TIMEOUT`: segundos de espera máxima (10) |
+| `EMBEDDINGS_MODELO`, `EMBEDDINGS_CACHE` | Modelo de embeddings local (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) y carpeta donde se descarga (`.cache/fastembed`) |
+| `RAG_K`, `SIMILITUD_MINIMA`, `TOPE_CONFIANZA_LLM` | Cuentas recuperadas por línea (10), similitud mínima de la cuenta que elige el LLM (0,45) y tope de su confianza (0,90). Ver *Clasificación inteligente* |
+| `METODO_CONFIANZA` | Confianza de la factura: `lineas` (promedio de sus líneas, por defecto) o `valor` (ponderado por el valor de cada línea) |
+| `PRECALENTAR_EMBEDDINGS` | Cargar el modelo al arrancar la API y el vigilante (`true`) |
+| `DESCRIPCIONES_PUC` | Texto oficial del PUC (`data/puc/descripciones_puc.csv`) |
 
 ### De dónde sale el catálogo: `FUENTE_CATALOGO`
 | Valor | Catálogo con el que se clasifica |
@@ -74,6 +81,7 @@ El catálogo queda en caché y se invalida en cuanto la API crea una cuenta o cr
 uv run python scripts/sembrar_puc.py                # inserta solo las cuentas y reglas que no existan
 uv run python scripts/sembrar_puc.py --sincronizar  # además, desactiva las reglas "csv" que ya no están en los CSV
 uv run python scripts/sembrar_puc.py --forzar       # sobrescribe las existentes con lo de los CSV
+uv run python scripts/sembrar_puc.py --sin-indexar  # sin vectorizar la base de conocimiento (no descarga el modelo)
 ```
 - Sin opciones **no sobrescribe nada**: lo que el contador editó en la base se conserva. Al terminar informa cuántas filas insertó y cuántas omitió.
 - Cada regla tiene un **origen**: `csv` (la insertó este script) o `contador` (la creó el contador por la API).
@@ -82,6 +90,31 @@ uv run python scripts/sembrar_puc.py --forzar       # sobrescribe las existentes
 - Cada regla insertada o sobrescrita queda en el historial con el usuario `scripts/sembrar_puc.py`.
 
 Si una partida usa una cuenta que no está en la base, guardar o corregir la transacción responde **409**: `La cuenta X no está en la base de datos. Ejecute scripts/sembrar_puc.py.`
+
+## Clasificación inteligente (RF03)
+1. **Reglas primero.** Una línea con una sola regla ganadora queda `CLASIFICADA` con confianza 1. Una línea `AMBIGUA` (empate entre cuentas) queda para el contador.
+2. **Base de conocimiento (RAG) para las líneas `SIN_REGLA`.** Sus descripciones se vectorizan en un lote y, con pgvector, se recuperan las `RAG_K` cuentas de ingreso (clase 4, naturaleza CRÉDITO) más parecidas.
+3. **Una sola llamada al LLM por factura**, con todas sus líneas sin regla y, para cada una, sus cuentas recuperadas con su texto. El LLM solo puede elegir entre esas: una cuenta fuera de las recuperadas se descarta.
+4. **Compuerta de similitud.** Si la similitud de la cuenta elegida es menor que `SIMILITUD_MINIMA`, la línea no se clasifica y queda en alerta con ese motivo.
+5. **Confianza.** La de una línea decidida por el LLM es `min(confianza que reporta Groq, TOPE_CONFIANZA_LLM)`: nunca 1, como una regla única. La de la factura, según `METODO_CONFIANZA`: `lineas` (por defecto) es el promedio de sus líneas, que con solo reglas es la proporción de líneas clasificadas, el método original; `valor` pondera cada línea por su valor (**pendiente de confirmar**). Por debajo de `UMBRAL_CONFIANZA` la factura queda en alerta.
+6. **Si fallan los embeddings o el LLM**, la línea queda en alerta con el motivo ("No se pudo consultar el LLM: …", "No se pudo consultar la base de conocimiento del PUC: …"). La clasificación nunca falla por eso.
+
+**Evidencia (RF05 paso 4, RF08).** Cada línea que pasó por la base de conocimiento guarda en `detalle_lineas[].evidencia` los fragmentos consultados con su similitud, la cuenta elegida, la confianza y la justificación del LLM, la confianza de la línea y los modelos usados. Se ve en `GET /transacciones/{id}`, queda en el evento `CLASIFICADA` y, resumida, en la notificación de la transacción en alerta (`datos.evidencia` y "Sugerencia del agente: …" en el mensaje).
+
+**Tiempo (menos de 3 s, p. 32 del manual).** Se mide desde que el documento está leído, antes de interpretar el XML o el PDF, hasta la clasificación propuesta, y aparte el tiempo del LLM y el de los embeddings (vectorizar y buscar). Queda en `duracion_clasificacion_ms`, `duracion_llm_ms` y `duracion_embeddings_ms` de la transacción y en el evento `CLASIFICADA`; si supera 3 s queda un **WARNING** en el log `agente.clasificacion`. **Fuera de la medición:** la espera hasta que termina la copia en la carpeta de entrada (`RECEPCION_ESPERA_ESTABILIDAD`), la subida HTTP y el guardado en la base. El modelo de embeddings se carga una vez por proceso y se precalienta al arrancar la API y el vigilante (unos 3,6 s), para que la primera factura no pague la carga.
+
+**Base de conocimiento.** Un fragmento por cuenta del catálogo (`fragmento_puc`), con el código, el nombre oficial, la descripción y la dinámica oficiales del Decreto 2650 (`data/puc/descripciones_puc.csv`), el nombre en el catálogo y las descripciones y palabras clave de sus reglas activas. Nada se redacta. Su vector (384 dimensiones, fastembed con ONNX, sin PyTorch) se recalcula cuando cambia el texto, las reglas o el modelo: con `scripts/indexar_puc.py`, al sembrar y cada minuto en `scripts/recibir_facturas.py`.
+
+**Texto oficial del Decreto 2650 de 1993.** `uv run python scripts/extraer_puc_oficial.py` descarga la página del [gestor normativo de la CREG](https://gestornormativo.creg.gov.co/gestor/entorno/docs/decreto_2650_1993.htm) y sus notas de vigencia, guarda una copia en `data/puc/fuente_oficial/` (fuera de git; `--sin-internet` la reutiliza) y extrae, palabra por palabra, el nombre oficial, la descripción y la dinámica de las cuentas de `cuentas_ventas.csv` más 2408 y 1355. La página declara UTF-8 pero viene en Windows-1252 con entidades HTML. Una subcuenta usa la descripción de su cuenta de 4 dígitos (`descripcion_de_la_cuenta`). Los ítems de la dinámica que ocupan las dos columnas de la tabla no se pueden asignar con certeza a débitos o créditos: quedan en `dinamica_sin_columna`. Las notas de vigencia y las modificaciones por decretos posteriores (Decreto 2894 de 1994, Decreto 2116 de 1996, Decreto 95 de 1997, Decreto 1536 de 2007, que derogó los ajustes por inflación) quedan en `notas_vigencia`.
+
+**Calibración (`scripts/medir_clasificacion.py`, 28 de noviembre de 2026). Es provisional.**
+- **Facturas usadas:** las 3 XML de prueba (`facturas/factura_comercio_contado.xml` y las de `tests/fixtures/`, todas clasificadas por regla) y 11 facturas **sintéticas** generadas desde `facturas/factura_comercio_contado.xml`, con descripciones que ninguna regla reconoce y una cuenta esperada que es un criterio provisional (por ejemplo, "Servicio de grúa para vehículos varados" → 4145, "Corte de cabello y manicure" → 4170). La lista está en el script.
+- **LLM sin medir:** la `GROQ_API_KEY` local era inválida (401), así que el tiempo y la exactitud del LLM real no se pudieron medir.
+- **Tiempos:** sin el LLM real, el total fue de 459 ms en promedio y 705 ms como máximo, con los embeddings entre 8 y 53 ms; las facturas por regla, de 0 a 43 ms. La carga del modelo, una vez por proceso, tomó 3,6 s.
+- **Similitud (independiente del LLM):** la de la cuenta esperada tuvo mediana 0,20 (de 0,07 a 0,50); la de la mejor cuenta equivocada, mediana 0,21 (hasta 0,61). **Con este modelo y estos fragmentos, la similitud no separa la cuenta correcta de las equivocadas.** Quitar la dinámica o el texto oficial del fragmento no lo resolvió (la correcta quedó primera en 2, 3 y 5 de 11 líneas, respectivamente).
+- **`SIMILITUD_MINIMA = 0,45`**, conservadora: queda por encima de 10 de las 11 mejores cuentas equivocadas, a costa de que 8 de 9 elecciones correctas también vayan al contador con la sugerencia en la evidencia.
+- **`RAG_K = 10`:** con 5, la cuenta correcta no llegó al LLM en 2 de 11 líneas. Con 10 se envían las 9 cuentas de ingreso del catálogo actual; hay que bajarlo cuando el catálogo crezca.
+- **Hay que recalibrar** con facturas reales, cuentas esperadas validadas por el contador y una clave de Groq válida.
 
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
@@ -237,6 +270,23 @@ Los eventos y el documento original no se borran en cascada con la transacción.
 - **Reintento del cierre.** El cierre programado no reintenta: si no pudo cerrar, el auxiliar o el contador cierran a mano. Confirmar que no necesita un segundo intento automático.
 - **Qué es RN07.** El manual la cita en RF06 pero no la define.
 
+#### Decisiones pendientes (Fase 6A, clasificación inteligente)
+- **Códigos del catálogo que no existen en el Decreto 2650** (según `data/puc/descripciones_puc.csv`): 111006, 111011, 1306, 130606, 130607, 1308, 130806, 130807, 143505, 170502, 171010, 24051010, 241005, 24100501, 24100502, 24100507, 24100508, 290505, 290510, 417505, 421508, 449002 y 510802.
+- **Códigos que existen con otro significado:**
+  - 1110 es BANCOS;
+  - 171004 es ORGANIZACION Y PREOPERATIVOS (en el catálogo, "Impuesto a las ventas retenido");
+  - 4215 es DIVIDENDOS Y PARTICIPACIONES (en el catálogo, "SERVICIOS VARIOS");
+  - 421505 es DE SOCIEDADES ANONIMAS Y/O ASIMILADAS;
+  - 530530 es GASTOS EN NEGOCIACION CERTIFICADOS DE CAMBIO;
+  - 1435 es MERCANCIAS NO FABRICADAS POR LA EMPRESA.
+
+  Se revisan en la Fase 6B, con esa tabla como base; en esta fase no se cambió ninguna cuenta ni el orden de `cuenta_iva()`.
+- **IVA por pagar.** En el Decreto 2650 es la cuenta **2408** (IMPUESTO SOBRE LAS VENTAS POR PAGAR). El catálogo usa 241005, que no existe en el decreto.
+- **241004 y 241005.** La base local de desarrollo tiene **241004** (de una versión anterior del CSV, que la siembra no borra) y el CSV tiene **241005**. Como `cuenta_iva()` prefiere 241004, la base y el CSV registran el IVA en cuentas distintas.
+- **`METODO_CONFIANZA`** (`lineas` o `valor`): por confirmar.
+- **Cuentas esperadas de la calibración:** que el contador las valide o las reemplace por facturas reales.
+- **Calidad de la recuperación:** con los datos actuales la similitud no separa bien. Evaluar un modelo de embeddings más grande o fragmentos más cortos antes de confiar en `SIMILITUD_MINIMA` para aprobar automáticamente.
+
 ### Notificaciones (RF04)
 | Método y ruta | Descripción |
 |---|---|
@@ -294,13 +344,13 @@ Al crear o editar una regla:
 
 ## Pruebas
 ```bash
-uv run pytest                    # unitarias: no requieren red, Groq ni PostgreSQL
+uv run pytest                    # unitarias: no requieren red, Groq, el modelo de embeddings ni PostgreSQL
 uv run pytest -m integracion     # integración contra PostgreSQL real (DATABASE_URL)
 ```
-Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
+Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). **Ninguna prueba descarga el modelo de embeddings ni llama a Groq**: `tests/conftest.py` reemplaza el contexto de la clasificación inteligente (embeddings falsos y deterministas, un LLM que falla) y el generador por defecto (falla si algo intenta usar el modelo real). Las pruebas que necesitan otro contexto lo inyectan. Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
 
 ## Integración continua
-Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py` y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
+Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
 
 ## Demo web
 `uv run python scripts/empaquetar_demo.py` regenera `docs/agente_demo.zip`, que `docs/index.html` ejecuta en el navegador con Pyodide (solo el motor de reglas, sin API). El modo "URL de la API" de la demo ya no funciona tal cual: la API exige token y su origen tendría que estar en `CORS_ORIGENES`.
