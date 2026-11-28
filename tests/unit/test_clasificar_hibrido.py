@@ -188,3 +188,23 @@ def test_llm_aprobacion_automatica_en_la_configuracion(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_APROBACION_AUTOMATICA", "quizas")
     with pytest.raises(ValueError, match="LLM_APROBACION_AUTOMATICA"):
         Settings()
+
+
+def test_con_relanzar_llm_el_error_de_groq_se_propaga(catalogo, contexto):
+    from agente.infrastructure.llm.groq_cliente import LimiteGroq
+
+    llm = LLMFalso(error=LimiteGroq("429", espera=3.0))
+    with pytest.raises(LimiteGroq):
+        modulo.clasificar_hibrido(
+            factura(descripciones=(SIN_REGLA,)), catalogo, UMBRAL, contexto=contexto(llm), relanzar_llm=True
+        )
+
+
+def test_los_tokens_del_mensaje_quedan_en_la_evidencia(catalogo, contexto):
+    class ConTokens(LLMFalso):
+        def __call__(self, consultas):
+            r = super().__call__(consultas)
+            return RespuestaLLM(r.modelo, r.sugerencias, tokens_prompt=640)
+
+    r = _clasificar(catalogo, contexto(ConTokens({"1": {"cuenta": "4145", "confianza": 0.9}})), (SIN_REGLA,))
+    assert r.lineas[0].evidencia["tokens_prompt"] == 640

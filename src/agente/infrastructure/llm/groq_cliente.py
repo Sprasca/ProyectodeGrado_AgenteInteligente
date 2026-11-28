@@ -2,15 +2,21 @@
 
 Una sola llamada por factura, con todas sus líneas SIN_REGLA y, para cada una, las cuentas recuperadas de la
 base de conocimiento del PUC con su texto. El LLM solo puede elegir entre esas; lo demás se descarta.
+
+Sin reintentos del SDK (max_retries=0): las esperas las decide la cola del LLM. Los errores se distinguen:
+LimiteGroq (429, con la espera que indica Groq si la indica), ClaveGroqInvalida (401) y ErrorGroq (lo demás:
+red, tiempo agotado, 5xx, JSON inválido). Ningún mensaje incluye la clave.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from groq import Groq
+from groq import AuthenticationError, Groq, RateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
 from ...config import get_settings
@@ -20,6 +26,41 @@ LONGITUD_MAXIMA_FRAGMENTO = 700  # caracteres del texto de cada cuenta en el pro
 
 class ErrorGroq(Exception):
     """Falla de configuración o de comunicación con Groq."""
+
+
+class LimiteGroq(ErrorGroq):
+    """429: se superó el límite de Groq. espera: segundos que indica Groq (None si no lo indica)."""
+
+    def __init__(self, mensaje: str, espera: float | None = None) -> None:
+        super().__init__(mensaje)
+        self.espera = espera
+
+
+class ClaveGroqInvalida(ErrorGroq):
+    """401: GROQ_API_KEY inválida o revocada. No se arregla reintentando: hay que cambiar la clave."""
+
+
+_EN_EL_MENSAJE = re.compile(r"try again in\s+(?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)", re.IGNORECASE)
+
+
+def espera_indicada(exc: Exception) -> float | None:
+    """
+    Segundos que pide Groq antes de reintentar: la cabecera retry-after o, si no viene, el "try again in …" del
+    mensaje del 429. None si no indica ninguno.
+    """
+    respuesta = getattr(exc, "response", None)
+    cabeceras = getattr(respuesta, "headers", None) or {}
+    valor = cabeceras.get("retry-after")
+    if valor:
+        try:
+            return max(0.0, float(valor))
+        except ValueError:
+            pass
+    if coincidencia := _EN_EL_MENSAJE.search(str(exc)):
+        minutos, cantidad, unidad = coincidencia.groups()
+        segundos = float(cantidad) / (1000 if unidad.lower() == "ms" else 1)
+        return segundos + 60 * int(minutos or 0)
+    return None
 
 
 class SugerenciaCuenta(BaseModel):
@@ -46,6 +87,8 @@ class ConsultaLinea:
 class RespuestaLLM:
     modelo: str
     sugerencias: dict[str, SugerenciaCuenta]  # por id de línea; falta la línea si la respuesta no fue válida
+    tokens_prompt: int | None = None  # tokens del mensaje enviado, según Groq
+    tokens_respuesta: int | None = None
 
 
 SISTEMA = (
@@ -83,13 +126,23 @@ def leer_respuesta(datos: dict, consultas: Sequence[ConsultaLinea]) -> dict[str,
     return sugerencias
 
 
-def sugerir_cuentas(consultas: Sequence[ConsultaLinea]) -> RespuestaLLM:
-    """Una llamada a Groq para todas las líneas. ErrorGroq si falta la clave o falla la comunicación."""
+def _cliente_groq(api_key: str, timeout: float) -> Any:
+    # max_retries=0: el SDK no reintenta (por defecto reintenta 2 veces, esperando por su cuenta).
+    return Groq(api_key=api_key, timeout=timeout, max_retries=0)
+
+
+def sugerir_cuentas(
+    consultas: Sequence[ConsultaLinea], crear_cliente: Callable[[str, float], Any] = _cliente_groq
+) -> RespuestaLLM:
+    """
+    Una llamada a Groq para todas las líneas. LimiteGroq (429), ClaveGroqInvalida (401) o ErrorGroq (falta la
+    clave o falla la comunicación).
+    """
     s = get_settings()
     if not s.groq_api_key:
         raise ErrorGroq("Falta GROQ_API_KEY en el archivo .env")
     try:
-        respuesta = Groq(api_key=s.groq_api_key, timeout=s.groq_timeout).chat.completions.create(
+        respuesta = crear_cliente(s.groq_api_key, s.groq_timeout).chat.completions.create(
             model=s.groq_modelo,
             temperature=0,
             response_format={"type": "json_object"},
@@ -99,6 +152,18 @@ def sugerir_cuentas(consultas: Sequence[ConsultaLinea]) -> RespuestaLLM:
             ],
         )
         datos = json.loads(respuesta.choices[0].message.content)
-    except Exception as exc:  # red, cuota, tiempo agotado, JSON inválido, etc.
+    except RateLimitError as exc:
+        espera = espera_indicada(exc)
+        indicada = f" Groq pide esperar {espera:.1f} s." if espera is not None else ""
+        raise LimiteGroq(f"Groq respondió 429 (límite de uso).{indicada}", espera) from exc
+    except AuthenticationError as exc:
+        raise ClaveGroqInvalida("Groq respondió 401: GROQ_API_KEY inválida o revocada.") from exc
+    except Exception as exc:  # red, tiempo agotado, 5xx, JSON inválido, etc.
         raise ErrorGroq(f"Falla al consultar Groq: {exc}") from exc
-    return RespuestaLLM(s.groq_modelo, leer_respuesta(datos, consultas))
+    uso = getattr(respuesta, "usage", None)
+    return RespuestaLLM(
+        s.groq_modelo,
+        leer_respuesta(datos, consultas),
+        getattr(uso, "prompt_tokens", None),
+        getattr(uso, "completion_tokens", None),
+    )

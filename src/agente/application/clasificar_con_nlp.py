@@ -126,7 +126,11 @@ def _ms(desde: float) -> int:
 
 
 def decidir_lineas_sin_regla(
-    factura: Factura, catalogo: CatalogoPUC, contexto: ContextoNLP, cronometro: Cronometro | None = None
+    factura: Factura,
+    catalogo: CatalogoPUC,
+    contexto: ContextoNLP,
+    cronometro: Cronometro | None = None,
+    relanzar_llm: bool = False,
 ) -> dict[str, DecisionLinea]:
     """
     RAG + LLM para las líneas que ninguna regla reconoce (las AMBIGUA quedan para el contador):
@@ -136,7 +140,8 @@ def decidir_lineas_sin_regla(
     4. la confianza de la línea es min(confianza del LLM, tope);
     5. sin aprobación automática (por defecto), la sugerencia queda pendiente de validación del contador (la
        factura va EN_ALERTA); con ella, una similitud menor que similitud_minima descarta la cuenta.
-    Si fallan los embeddings o el LLM, la línea no se clasifica y el motivo lo dice. Nunca lanza.
+    Si fallan los embeddings o el LLM, la línea no se clasifica y el motivo lo dice. Nunca lanza, salvo
+    relanzar_llm=True: entonces un ErrorGroq se propaga (la cola del LLM decide si espera y reintenta).
     """
     sin_regla = [
         linea for linea in factura.lineas if emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA
@@ -194,6 +199,8 @@ def decidir_lineas_sin_regla(
         respuesta = contexto.sugeridor(consultas)
     except ErrorGroq as exc:
         cronometro.llm_ms += _ms(inicio)
+        if relanzar_llm:
+            raise
         for consulta in consultas:
             motivo = f"No se pudo consultar el LLM: {exc}"
             decisiones[consulta.id_linea] = sin_cuenta(motivo, evidencias[consulta.id_linea])
@@ -202,6 +209,8 @@ def decidir_lineas_sin_regla(
 
     for consulta in consultas:
         evidencia = evidencias[consulta.id_linea] | {"modelo_llm": respuesta.modelo}
+        if respuesta.tokens_prompt is not None:
+            evidencia["tokens_prompt"] = respuesta.tokens_prompt  # de la llamada (todas las líneas de la factura)
         sugerencia = respuesta.sugerencias.get(consulta.id_linea)
         if sugerencia is None or not sugerencia.cuenta:
             decisiones[consulta.id_linea] = sin_cuenta("El LLM no propuso una cuenta.", evidencia)
@@ -237,6 +246,7 @@ def clasificar_hibrido(
     umbral: Decimal | None = None,
     usar_nlp: bool = True,
     contexto: ContextoNLP | None = None,
+    relanzar_llm: bool = False,
 ) -> ResultadoClasificacion:
     """
     Reglas primero; para las líneas SIN_REGLA, la base de conocimiento del PUC y el LLM (RF03). El resultado
@@ -249,7 +259,9 @@ def clasificar_hibrido(
     decisiones: dict[str, DecisionLinea] = {}
     cronometro = Cronometro()
     if usar_nlp and factura.es_venta:
-        decisiones = decidir_lineas_sin_regla(factura, catalogo, contexto or contexto_por_defecto(), cronometro)
+        decisiones = decidir_lineas_sin_regla(
+            factura, catalogo, contexto or contexto_por_defecto(), cronometro, relanzar_llm
+        )
     resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
     tiempos = TiemposClasificacion(_ms(inicio), cronometro.llm_ms, cronometro.embeddings_ms)
     return replace(resultado, tiempos=tiempos)
