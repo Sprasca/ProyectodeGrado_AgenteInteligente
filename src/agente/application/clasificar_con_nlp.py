@@ -1,7 +1,8 @@
 """Clasificación híbrida (RF03): reglas primero; base de conocimiento del PUC (RAG) y LLM para lo que no reconocen."""
 
+import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -12,7 +13,7 @@ from ..domain.conocimiento import FragmentoRecuperado, cuentas_de_ingreso
 from ..domain.enums import EstadoLinea
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
-from ..domain.resultado import DecisionLinea, ResultadoClasificacion
+from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposClasificacion
 from ..infrastructure.conocimiento.embeddings import ErrorEmbeddings, GeneradorEmbeddings
 from ..infrastructure.db.conocimiento import BaseConocimiento
 from ..infrastructure.db.repositorio import cargar_catalogo_bd
@@ -105,8 +106,20 @@ def _fragmentos(recuperados: Sequence[FragmentoRecuperado]) -> list[dict]:
     return [{"cuenta": f.codigo, "similitud": f.similitud, "texto": f.texto} for f in recuperados]
 
 
+@dataclass
+class Cronometro:
+    """Milisegundos acumulados del LLM y de los embeddings (vectorizar y buscar)."""
+
+    llm_ms: int = 0
+    embeddings_ms: int = 0
+
+
+def _ms(desde: float) -> int:
+    return round((time.perf_counter() - desde) * 1000)
+
+
 def decidir_lineas_sin_regla(
-    factura: Factura, catalogo: CatalogoPUC, contexto: ContextoNLP
+    factura: Factura, catalogo: CatalogoPUC, contexto: ContextoNLP, cronometro: Cronometro | None = None
 ) -> dict[str, DecisionLinea]:
     """
     RAG + LLM para las líneas que ninguna regla reconoce (las AMBIGUA quedan para el contador):
@@ -131,6 +144,8 @@ def decidir_lineas_sin_regla(
     def sin_cuenta(motivo: str, evidencia: dict) -> DecisionLinea:
         return DecisionLinea(None, Decimal("0"), evidencia | {"resultado": "no clasificada", "motivo": motivo}, motivo)
 
+    cronometro = cronometro if cronometro is not None else Cronometro()
+    inicio = time.perf_counter()
     try:
         vectores = contexto.generador.vectores([linea.descripcion for linea in sin_regla])
         candidatas = cuentas_de_ingreso(catalogo)
@@ -139,9 +154,11 @@ def decidir_lineas_sin_regla(
             for linea, vector in zip(sin_regla, vectores, strict=True)
         }
     except (ErrorEmbeddings, RepositorioNoDisponibleError) as exc:
+        cronometro.embeddings_ms += _ms(inicio)
         motivo = f"No se pudo consultar la base de conocimiento del PUC: {exc}"
         return {linea.id: sin_cuenta(motivo, comun) for linea in sin_regla}
 
+    cronometro.embeddings_ms += _ms(inicio)
     evidencias = {
         linea.id: comun | {"fragmentos": _fragmentos(recuperados[linea.id])} for linea in sin_regla
     }
@@ -161,13 +178,16 @@ def decidir_lineas_sin_regla(
         )
     if not consultas:
         return decisiones
+    inicio = time.perf_counter()
     try:
         respuesta = contexto.sugeridor(consultas)
     except ErrorGroq as exc:
+        cronometro.llm_ms += _ms(inicio)
         for consulta in consultas:
             motivo = f"No se pudo consultar el LLM: {exc}"
             decisiones[consulta.id_linea] = sin_cuenta(motivo, evidencias[consulta.id_linea])
         return decisiones
+    cronometro.llm_ms += _ms(inicio)
 
     for consulta in consultas:
         evidencia = evidencias[consulta.id_linea] | {"modelo_llm": respuesta.modelo}
@@ -203,14 +223,21 @@ def clasificar_hibrido(
     usar_nlp: bool = True,
     contexto: ContextoNLP | None = None,
 ) -> ResultadoClasificacion:
-    """Reglas primero; para las líneas SIN_REGLA, la base de conocimiento del PUC y el LLM (RF03)."""
+    """
+    Reglas primero; para las líneas SIN_REGLA, la base de conocimiento del PUC y el LLM (RF03). El resultado
+    lleva los tiempos (total, LLM y embeddings); clasificar_documento suma al total la lectura del documento.
+    """
+    inicio = time.perf_counter()
     catalogo = catalogo or catalogo_por_defecto()
     settings = get_settings()
     umbral = umbral if umbral is not None else settings.umbral_confianza
     decisiones: dict[str, DecisionLinea] = {}
+    cronometro = Cronometro()
     if usar_nlp and factura.es_venta:
-        decisiones = decidir_lineas_sin_regla(factura, catalogo, contexto or contexto_por_defecto())
-    return clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+        decisiones = decidir_lineas_sin_regla(factura, catalogo, contexto or contexto_por_defecto(), cronometro)
+    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    tiempos = TiemposClasificacion(_ms(inicio), cronometro.llm_ms, cronometro.embeddings_ms)
+    return replace(resultado, tiempos=tiempos)
 
 
 def procesar_carpeta(

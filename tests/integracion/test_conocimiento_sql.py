@@ -101,3 +101,9 @@ def test_clasificacion_con_rag_sobre_postgresql_y_evidencia_guardada(base, catal
     assert [f["cuenta"] for f in linea["evidencia"]["fragmentos"]] == [c.codigo for c in vistas]
     clasificada = next(e for e in transacciones.eventos(id_) if e.tipo is TipoEvento.CLASIFICADA)
     assert clasificada.despues["evidencia"][0]["llm"]["cuenta"] == "4140"
+    guardada = transacciones.obtener(id_)
+    assert guardada.duracion_clasificacion_ms == resultado.tiempos.total_ms  # columnas de la 0012
+    assert (guardada.duracion_llm_ms, guardada.duracion_embeddings_ms) == (
+        resultado.tiempos.llm_ms,
+        resultado.tiempos.embeddings_ms,
+    )

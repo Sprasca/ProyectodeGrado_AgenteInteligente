@@ -38,6 +38,19 @@ class DecisionLinea:
 
 
 @dataclass(frozen=True)
+class TiemposClasificacion:
+    """
+    Milisegundos de la clasificación (requisito: menos de 3 s, p. 32 del manual). total: desde que el documento
+    está leído (antes de interpretarlo) hasta la clasificación propuesta. Fuera quedan la espera de copia de la
+    carpeta de entrada, la subida HTTP y el guardado en la base.
+    """
+
+    total_ms: int
+    llm_ms: int = 0
+    embeddings_ms: int = 0  # vectorizar las líneas y buscar en la base de conocimiento
+
+
+@dataclass(frozen=True)
 class ResultadoClasificacion:
     """Resultado del motor de reglas sobre una factura."""
 
@@ -48,3 +61,4 @@ class ResultadoClasificacion:
     reglas_aplicadas: tuple[str, ...]
     motivos_alerta: tuple[str, ...]
     lineas: tuple[ClasificacionLinea, ...] = ()
+    tiempos: TiemposClasificacion | None = None

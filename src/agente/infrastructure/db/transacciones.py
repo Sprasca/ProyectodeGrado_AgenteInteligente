@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -92,6 +92,10 @@ class TransaccionRegistrada:
     reporte_id: uuid.UUID | None = None
     # Jornada a la que pertenece (fijada al recibirla con la HORA_CIERRE vigente, en hora de Colombia).
     fecha_jornada: date | None = None
+    # Tiempos de la clasificación, en milisegundos (RF03; menos de 3 s).
+    duracion_clasificacion_ms: int | None = None
+    duracion_llm_ms: int | None = None
+    duracion_embeddings_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -268,10 +272,20 @@ def datos_clasificacion(resultado: ResultadoClasificacion) -> dict[str, Any]:
         "reglas_aplicadas": list(resultado.reglas_aplicadas),
         "motivos_alerta": list(resultado.motivos_alerta),
         "partidas": partidas_a_json(resultado.asiento.partidas) if resultado.asiento is not None else [],
+        "tiempos": asdict(resultado.tiempos) if resultado.tiempos else None,
         # Trazabilidad (RF08): la evidencia de las líneas que pasaron por la base de conocimiento y el LLM.
         "evidencia": [
             {"id_linea": linea.id_linea, **linea.evidencia} for linea in resultado.lineas if linea.evidencia
         ],
+    }
+
+
+def columnas_de_tiempo(resultado: ResultadoClasificacion) -> dict[str, int | None]:
+    tiempos = resultado.tiempos
+    return {
+        "duracion_clasificacion_ms": tiempos.total_ms if tiempos else None,
+        "duracion_llm_ms": tiempos.llm_ms if tiempos else None,
+        "duracion_embeddings_ms": tiempos.embeddings_ms if tiempos else None,
     }
 
 
@@ -334,6 +348,9 @@ def a_registro(t: TransaccionModel) -> TransaccionRegistrada:
         cufe=t.cufe,
         reporte_id=t.reporte_id,
         fecha_jornada=t.fecha_jornada,
+        duracion_clasificacion_ms=t.duracion_clasificacion_ms,
+        duracion_llm_ms=t.duracion_llm_ms,
+        duracion_embeddings_ms=t.duracion_embeddings_ms,
     )
 
 
@@ -393,6 +410,7 @@ class RepositorioSQL:
                     id=uuid.uuid4(),
                     creado_en=recibida,
                     fecha_jornada=jornada_de(recibida, horario_vigente(sesion).hora_cierre),
+                    **columnas_de_tiempo(resultado),
                     numero_factura=factura.numero,
                     fecha=factura.fecha,
                     nit_adquirente=factura.adquirente.nit,

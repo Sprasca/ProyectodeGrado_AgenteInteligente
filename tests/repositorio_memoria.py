@@ -36,6 +36,7 @@ from agente.infrastructure.db.transacciones import (
     EventoTransaccion,
     TransaccionRegistrada,
     canal_de_recepcion,
+    columnas_de_tiempo,
     datos_clasificacion,
     datos_recepcion,
     detalle_lineas,
@@ -119,6 +120,7 @@ class RepositorioMemoria:
             creado_en=recibida,
             cufe=factura.cufe,
             fecha_jornada=jornada_de(recibida, self.horario.vigente().hora_cierre),
+            **columnas_de_tiempo(resultado),
         )
         self._por_id[registro.id] = registro
         if documento is not None:
