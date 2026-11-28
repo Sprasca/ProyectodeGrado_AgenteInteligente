@@ -4,8 +4,9 @@ Una sola llamada por factura, con todas sus líneas SIN_REGLA y, para cada una, 
 base de conocimiento del PUC con su texto. El LLM solo puede elegir entre esas; lo demás se descarta.
 
 Sin reintentos del SDK (max_retries=0): las esperas las decide la cola del LLM. Los errores se distinguen:
-LimiteGroq (429, con la espera que indica Groq si la indica), ClaveGroqInvalida (401) y ErrorGroq (lo demás:
-red, tiempo agotado, 5xx, JSON inválido). Ningún mensaje incluye la clave.
+LimiteGroq (429, con la espera que indica Groq si la indica), los errores de configuración (ClaveGroqInvalida,
+401; ModeloGroqNoDisponible, 404 model_not_found) y ErrorGroq (lo demás: red, tiempo agotado, 5xx, JSON
+inválido). Ningún mensaje incluye la clave.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from groq import AuthenticationError, Groq, RateLimitError
+from groq import AuthenticationError, Groq, NotFoundError, RateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
 from ...config import get_settings
@@ -36,8 +37,27 @@ class LimiteGroq(ErrorGroq):
         self.espera = espera
 
 
-class ClaveGroqInvalida(ErrorGroq):
-    """401: GROQ_API_KEY inválida o revocada. No se arregla reintentando: hay que cambiar la clave."""
+class ConfiguracionGroqInvalida(ErrorGroq):
+    """La configuración de Groq no sirve (clave o modelo): no se arregla reintentando, hay que corregir el .env."""
+
+
+class ClaveGroqInvalida(ConfiguracionGroqInvalida):
+    """401: GROQ_API_KEY inválida o revocada."""
+
+
+class ModeloGroqNoDisponible(ConfiguracionGroqInvalida):
+    """404 model_not_found: GROQ_MODELO no existe o la cuenta no tiene acceso a él."""
+
+    def __init__(self, mensaje: str, modelo: str) -> None:
+        super().__init__(mensaje)
+        self.modelo = modelo
+
+
+def _modelo_no_encontrado(exc: NotFoundError) -> bool:
+    cuerpo = exc.body if isinstance(exc.body, dict) else {}
+    error = cuerpo.get("error", cuerpo)
+    codigo = error.get("code") if isinstance(error, dict) else None
+    return codigo == "model_not_found" or "model_not_found" in str(exc)
 
 
 _EN_EL_MENSAJE = re.compile(r"try again in\s+(?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)", re.IGNORECASE)
@@ -135,8 +155,8 @@ def sugerir_cuentas(
     consultas: Sequence[ConsultaLinea], crear_cliente: Callable[[str, float], Any] = _cliente_groq
 ) -> RespuestaLLM:
     """
-    Una llamada a Groq para todas las líneas. LimiteGroq (429), ClaveGroqInvalida (401) o ErrorGroq (falta la
-    clave o falla la comunicación).
+    Una llamada a Groq para todas las líneas. LimiteGroq (429), ClaveGroqInvalida (401), ModeloGroqNoDisponible
+    (404 model_not_found) o ErrorGroq (falta la clave o falla la comunicación).
     """
     s = get_settings()
     if not s.groq_api_key:
@@ -158,6 +178,11 @@ def sugerir_cuentas(
         raise LimiteGroq(f"Groq respondió 429 (límite de uso).{indicada}", espera) from exc
     except AuthenticationError as exc:
         raise ClaveGroqInvalida("Groq respondió 401: GROQ_API_KEY inválida o revocada.") from exc
+    except NotFoundError as exc:
+        if _modelo_no_encontrado(exc):
+            mensaje = f"Groq respondió 404: el modelo {s.groq_modelo} no existe o la cuenta no tiene acceso a él."
+            raise ModeloGroqNoDisponible(mensaje, s.groq_modelo) from exc
+        raise ErrorGroq(f"Falla al consultar Groq: {exc}") from exc
     except Exception as exc:  # red, tiempo agotado, 5xx, JSON inválido, etc.
         raise ErrorGroq(f"Falla al consultar Groq: {exc}") from exc
     uso = getattr(respuesta, "usage", None)

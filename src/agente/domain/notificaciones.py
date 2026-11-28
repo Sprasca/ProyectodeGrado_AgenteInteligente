@@ -400,6 +400,24 @@ def causa_llm_clave_invalida(error: str, numero_factura: str) -> Causa:
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, {"error": error})
 
 
+CLAVE_LLM_MODELO_NO_DISPONIBLE = "llm:modelo-no-disponible"
+# Las alertas de configuración de Groq: quedan atendidas solas cuando Groq vuelve a responder.
+CLAVES_LLM_CONFIGURACION = (CLAVE_LLM_CLAVE_INVALIDA, CLAVE_LLM_MODELO_NO_DISPONIBLE)
+
+
+def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str) -> Causa:
+    """404 model_not_found: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta."""
+    mensaje = (
+        f"ALERTA TÉCNICA: el modelo de Groq configurado ({modelo}, GROQ_MODELO) no está disponible: {error} La cola "
+        f"del LLM está en pausa y se vuelve a probar cada minuto (primera factura en espera: {numero_factura}). "
+        "Corrija GROQ_MODELO en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
+        "sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS desde su primer intento pasa a alerta sin "
+        "sugerencia."
+    )
+    datos = {"error": error, "modelo": modelo}
+    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_MODELO_NO_DISPONIBLE, mensaje, datos)
+
+
 def resolucion_llm_disponible() -> str:
     return "Groq volvió a responder: la cola del LLM continúa."
 

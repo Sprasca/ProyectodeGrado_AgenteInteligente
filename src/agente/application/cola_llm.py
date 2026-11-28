@@ -7,9 +7,10 @@ las atiende una a una, en orden de llegada:
   dos procesos esté corriendo para que la cola avance; si corren los dos, el candado consultivo de la base hace
   que solo uno trabaje a la vez (infrastructure/db/cola_llm.py) y FOR UPDATE SKIP LOCKED impide que dos procesen
   la misma factura.
-- Sin reintentos del SDK de Groq: con 429 espera lo que indica Groq (o una espera creciente) y con 401 pausa la
-  cola completa y vuelve a probar cada minuto, releyendo el .env (la clave arreglada se toma sin reiniciar).
-- Límite por factura: COLA_LLM_MAX_MINUTOS en la cola o COLA_LLM_MAX_INTENTOS fallos (el 401 no cuenta). Al
+- Sin reintentos del SDK de Groq: con 429 espera lo que indica Groq (o una espera creciente); con 401 (clave
+  inválida) o 404 model_not_found (modelo inexistente) pausa la cola completa y vuelve a probar cada minuto,
+  releyendo el .env (la clave o el modelo arreglados se toman sin reiniciar).
+- Límite por factura: COLA_LLM_MAX_MINUTOS en la cola o COLA_LLM_MAX_INTENTOS fallos (el 401 y el 404 no cuentan). Al
   superarlo, la factura queda EN_ALERTA sin sugerencia y se avisa al ADMIN (LLM_NO_DISPONIBLE).
 """
 
@@ -37,10 +38,20 @@ from ..domain.cola_llm import (
     ms_en_cola,
     vencida,
 )
-from ..domain.notificaciones import causa_llm_clave_invalida, causa_llm_sin_sugerencia
+from ..domain.notificaciones import (
+    Causa,
+    causa_llm_clave_invalida,
+    causa_llm_modelo_no_disponible,
+    causa_llm_sin_sugerencia,
+)
 from ..domain.resultado import ResultadoClasificacion
 from ..infrastructure.dian.documentos import leer_documento
-from ..infrastructure.llm.groq_cliente import ClaveGroqInvalida, ErrorGroq, LimiteGroq
+from ..infrastructure.llm.groq_cliente import (
+    ConfiguracionGroqInvalida,
+    ErrorGroq,
+    LimiteGroq,
+    ModeloGroqNoDisponible,
+)
 from .clasificar_con_nlp import catalogo_por_defecto, clasificar_sin_sugerencia
 from .registrar_documento import clasificar_documento
 
@@ -82,6 +93,12 @@ def sin_sugerencia(item: ItemCola, ahora: datetime, motivo: str) -> Terminar:
     return Terminar(resultado, (aviso,))
 
 
+def _aviso_de_configuracion(exc: ConfiguracionGroqInvalida, item: ItemCola) -> Causa:
+    if isinstance(exc, ModeloGroqNoDisponible):
+        return causa_llm_modelo_no_disponible(exc.modelo, str(exc), item.numero_factura)
+    return causa_llm_clave_invalida(str(exc), item.numero_factura)
+
+
 def atender_item(
     item: ItemCola,
     ahora: datetime,
@@ -94,12 +111,13 @@ def atender_item(
         return sin_sugerencia(item, ahora, motivo_por_tiempo(item, politica))
     try:
         resultado = clasificar(item)
-    except ClaveGroqInvalida as exc:
-        # Pausa de la cola completa (la cabeza espera y las demás detrás de ella). No cuenta como intento.
-        al_rechazar_clave()  # el siguiente intento vuelve a leer GROQ_API_KEY del .env
-        log.error("Groq rechazó la clave: la cola del LLM queda en pausa (%s).", exc)
+    except ConfiguracionGroqInvalida as exc:
+        # Clave inválida (401) o modelo inexistente (404): pausa de la cola completa (la cabeza espera y las demás
+        # detrás de ella). No cuenta como intento.
+        al_rechazar_clave()  # el siguiente intento vuelve a leer GROQ_API_KEY y GROQ_MODELO del .env
+        log.error("La configuración de Groq no sirve: la cola del LLM queda en pausa (%s).", exc)
         proximo = ahora + timedelta(seconds=politica.pausa_clave_invalida_s)
-        return Reintentar(proximo, str(exc), False, (causa_llm_clave_invalida(str(exc), item.numero_factura),))
+        return Reintentar(proximo, str(exc), False, (_aviso_de_configuracion(exc, item),))
     except ErrorGroq as exc:
         intentos = item.intentos + 1
         if intentos >= politica.max_intentos:

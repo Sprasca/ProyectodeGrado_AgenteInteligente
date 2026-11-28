@@ -114,3 +114,28 @@ def test_el_modelo_por_defecto_es_el_de_env_example(monkeypatch, tmp_path):
     ejemplo = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
     (linea,) = [x for x in ejemplo.splitlines() if x.startswith("GROQ_MODELO=")]
     assert Settings().groq_modelo == linea.split("=", 1)[1] == "openai/gpt-oss-20b"
+
+
+def test_404_model_not_found_es_modelo_no_disponible_con_el_modelo_configurado(monkeypatch):
+    from groq import NotFoundError
+
+    from agente.infrastructure.llm.groq_cliente import ConfiguracionGroqInvalida, ModeloGroqNoDisponible
+
+    monkeypatch.setattr(get_settings(), "groq_modelo", "modelo-inexistente")
+    cuerpo = {"error": {"message": "The model does not exist", "code": "model_not_found"}}
+    error = NotFoundError("Error code: 404", response=_respuesta(404), body=cuerpo)
+    with pytest.raises(ModeloGroqNoDisponible) as exc:
+        _sugerir(ClienteFalso(error))
+    assert isinstance(exc.value, ConfiguracionGroqInvalida) and exc.value.modelo == "modelo-inexistente"
+    assert "modelo-inexistente" in str(exc.value) and "404" in str(exc.value)
+
+
+def test_otro_404_es_una_falla_comun():
+    from groq import NotFoundError
+
+    from agente.infrastructure.llm.groq_cliente import ConfiguracionGroqInvalida
+
+    error = NotFoundError("Error code: 404 - ruta", response=_respuesta(404), body={"error": {"code": "otro"}})
+    with pytest.raises(ErrorGroq) as exc:
+        _sugerir(ClienteFalso(error))
+    assert not isinstance(exc.value, ConfiguracionGroqInvalida)

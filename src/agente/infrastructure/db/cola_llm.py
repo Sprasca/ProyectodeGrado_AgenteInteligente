@@ -33,7 +33,7 @@ from ...domain.cola_llm import (
 )
 from ...domain.enums import EstadoTransaccion, TipoDocumento, TipoEvento, TipoNotificacion
 from ...domain.notificaciones import (
-    CLAVE_LLM_CLAVE_INVALIDA,
+    CLAVES_LLM_CONFIGURACION,
     causa_transaccion_en_alerta,
     resolucion_llm_disponible,
 )
@@ -77,10 +77,7 @@ class ColaLLMSQL:
             if not sesion.scalar(select(func.pg_try_advisory_xact_lock(CANDADO_COLA_LLM))):
                 return Paso(False, ESPERA_SIN_TRABAJO_S)  # otro proceso está atendiendo la cola
             fila = sesion.scalars(
-                select(ColaLLMModel)
-                .order_by(ColaLLMModel.orden)
-                .limit(1)
-                .with_for_update(skip_locked=True)
+                select(ColaLLMModel).order_by(ColaLLMModel.orden).limit(1).with_for_update(skip_locked=True)
             ).first()
             if fila is None:
                 return Paso(False, ESPERA_SIN_TRABAJO_S)
@@ -106,9 +103,8 @@ class ColaLLMSQL:
                 # Recién ahora: mientras estuvo en la cola no hubo notificación al contador ni al auxiliar.
                 notificar_en_sesion(sesion, causa_transaccion_en_alerta(a_registro(t)))
             if desenlace.groq_respondio:
-                atender_en_sesion(
-                    sesion, TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, resolucion_llm_disponible()
-                )
+                for clave in CLAVES_LLM_CONFIGURACION:
+                    atender_en_sesion(sesion, TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
             return Paso(True, 0)
 
     def registrar_falla(self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime) -> None:
@@ -121,9 +117,7 @@ class ColaLLMSQL:
 
     def cabeza(self) -> ItemCola | None:
         with transaccion_bd(self._fabrica) as sesion:
-            fila = sesion.scalars(
-                select(ColaLLMModel).order_by(ColaLLMModel.orden).limit(1)
-            ).first()
+            fila = sesion.scalars(select(ColaLLMModel).order_by(ColaLLMModel.orden).limit(1)).first()
             return self._item(sesion, fila) if fila is not None else None
 
     def pendientes(self) -> int:

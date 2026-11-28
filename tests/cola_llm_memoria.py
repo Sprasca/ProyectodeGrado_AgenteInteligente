@@ -17,7 +17,7 @@ from agente.domain.cola_llm import (
     vencida,
 )
 from agente.domain.enums import TipoNotificacion
-from agente.domain.notificaciones import CLAVE_LLM_CLAVE_INVALIDA, resolucion_llm_disponible
+from agente.domain.notificaciones import CLAVES_LLM_CONFIGURACION, resolucion_llm_disponible
 from agente.infrastructure.db.cola_llm import datos_de_cola
 from agente.infrastructure.db.transacciones import datos_clasificacion
 
@@ -71,9 +71,8 @@ class ColaLLMMemoria:
         despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
         self.repo.terminar_en_cola(id_, desenlace.resultado, despues)
         if desenlace.groq_respondio and notificaciones is not None:
-            notificaciones.atender_causa(
-                TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, resolucion_llm_disponible()
-            )
+            for clave in CLAVES_LLM_CONFIGURACION:
+                notificaciones.atender_causa(TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
         return Paso(True, 0)
 
     def registrar_falla(self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime) -> None:

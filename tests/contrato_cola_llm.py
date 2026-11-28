@@ -28,12 +28,23 @@ from agente.infrastructure.llm.groq_cliente import (
     ClaveGroqInvalida,
     ErrorGroq,
     LimiteGroq,
+    ModeloGroqNoDisponible,
     RespuestaLLM,
     SugerenciaCuenta,
 )
 
 SIN_REGLA = "Servicio de grúa para vehículos varados"
 T = TipoNotificacion
+# (error, lo que debe decir la notificación al ADMIN)
+CONFIGURACION_INVALIDA = [
+    (ClaveGroqInvalida("Groq respondió 401: GROQ_API_KEY inválida o revocada."), "GROQ_API_KEY"),
+    (
+        ModeloGroqNoDisponible(
+            "Groq respondió 404: el modelo modelo-x no existe o la cuenta no tiene acceso a él.", "modelo-x"
+        ),
+        "modelo-x, GROQ_MODELO",
+    ),
+]
 _numeros = itertools.count(1)
 
 
@@ -173,18 +184,23 @@ class ContratoColaLLM:
         assert t.duracion_cola_ms >= 31 * 60 * 1000
         assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, False)]
 
-    # --- clave inválida (401) ---------------------------------------------------------------------------------
+    # --- configuración inválida: clave (401) o modelo inexistente (404) ----------------------------------------
 
-    def test_401_pausa_la_cola_avisa_de_inmediato_y_si_la_clave_se_arregla_todas_reciben_sugerencia(self):
+    @pytest.mark.parametrize("configuracion", CONFIGURACION_INVALIDA, ids=["401-clave", "404-modelo"])
+    def test_configuracion_invalida_pausa_la_cola_avisa_de_inmediato_y_al_arreglarla_todas_reciben_sugerencia(
+        self, configuracion
+    ):
         primera, segunda = self.encolar(), self.encolar()
-        clave = ClaveGroqInvalida("Groq respondió 401: GROQ_API_KEY inválida o revocada.")
-        groq = GroqFalso(self.catalogo, clave, clave, "4145")
+        error, en_el_mensaje = configuracion
+        groq = GroqFalso(self.catalogo, error, error, "4145")
         trabajador = self.trabajador(groq)
 
         paso = trabajador.paso()
         assert not paso.atendida and paso.espera == pytest.approx(60.0)
         assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, False)]  # de inmediato
-        assert self.cola.cabeza().intentos == 0  # el 401 no cuenta
+        (aviso,) = self.n.listar(self.u["admin"])
+        assert en_el_mensaje in aviso.mensaje
+        assert self.cola.cabeza().intentos == 0  # no cuenta como intento
         self.avanzar(30)
         assert not trabajador.paso().atendida and groq.llamadas == 1  # pausa: nadie se adelanta
         self.avanzar(30)
@@ -196,9 +212,11 @@ class ContratoColaLLM:
             assert self.repo.obtener(id_).detalle_lineas[0]["cuenta_ingreso"] == "4145"  # con sugerencia
         assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, True)]  # atendida sola
 
-    def test_401_sin_arreglo_cada_factura_sale_sin_sugerencia_al_superar_los_minutos(self):
+    @pytest.mark.parametrize("configuracion", CONFIGURACION_INVALIDA, ids=["401-clave", "404-modelo"])
+    def test_configuracion_sin_arreglo_cada_factura_sale_sin_sugerencia_al_superar_los_minutos(self, configuracion):
         primera, segunda = self.encolar(), self.encolar()
-        groq = GroqFalso(self.catalogo, ClaveGroqInvalida("Groq respondió 401."))
+        error, _ = configuracion
+        groq = GroqFalso(self.catalogo, error)
         trabajador = self.trabajador(groq, PoliticaCola(max_minutos=30, max_intentos=2))
         for _ in range(40):
             if not self.cola.pendientes():
@@ -210,10 +228,10 @@ class ContratoColaLLM:
             t = self.repo.obtener(id_)
             assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
             assert any("en 30 minutos en la cola" in m for m in t.motivos_alerta)
-        assert any("401" in m for m in self.repo.obtener(primera).motivos_alerta)  # la cabeza lo intentó
-        assert 25 <= groq.llamadas <= 31  # se probó cada minuto; max_intentos=2 no aplica al 401
+        assert any(str(error) in m for m in self.repo.obtener(primera).motivos_alerta)  # la cabeza lo intentó
+        assert 25 <= groq.llamadas <= 31  # se probó cada minuto; max_intentos=2 no aplica
         admin = self.tipos("admin")
-        assert admin.count((T.LLM_NO_DISPONIBLE, False)) == 3  # la de la clave y una por factura sin sugerencia
+        assert admin.count((T.LLM_NO_DISPONIBLE, False)) == 3  # la de configuración y una por factura sin sugerencia
 
     # --- errores inesperados ----------------------------------------------------------------------------------
 
