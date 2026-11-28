@@ -10,8 +10,9 @@ las atiende una a una, en orden de llegada:
 - Sin reintentos del SDK de Groq: con 429 espera lo que indica Groq (o una espera creciente); con 401 (clave
   inválida) o 404 model_not_found (modelo inexistente) pausa la cola completa y vuelve a probar cada minuto,
   releyendo el .env (la clave o el modelo arreglados se toman sin reiniciar).
-- Límite por factura: COLA_LLM_MAX_MINUTOS en la cola o COLA_LLM_MAX_INTENTOS fallos (el 401 y el 404 no cuentan). Al
-  superarlo, la factura queda EN_ALERTA sin sugerencia y se avisa al ADMIN (LLM_NO_DISPONIBLE).
+- Límite por factura: COLA_LLM_MAX_MINUTOS desde su primer intento (esperar el turno no cuenta) o
+  COLA_LLM_MAX_INTENTOS fallos (el 401 y el 404 no cuentan). Al superarlo, la factura queda EN_ALERTA sin
+  sugerencia y se avisa al ADMIN (LLM_NO_DISPONIBLE).
 """
 
 from __future__ import annotations

@@ -394,8 +394,8 @@ def causa_llm_clave_invalida(error: str, numero_factura: str) -> Causa:
     mensaje = (
         f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
         f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
-        "el siguiente intento la vuelve a leer, sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS en la "
-        "cola pasa a alerta sin sugerencia."
+        "el siguiente intento la vuelve a leer, sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS desde "
+        "su primer intento pasa a alerta sin sugerencia."
     )
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, {"error": error})
 

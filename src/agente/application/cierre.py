@@ -7,7 +7,8 @@ estaba corriendo a esa hora, hace ese mismo intento al arrancar, con el corte or
 
 Si a la HORA_CIERRE la jornada tiene facturas en la cola del LLM (EN_COLA_LLM), el intento espera a que la
 cola de esa jornada se vacíe y entonces se hace (no es un reintento: es esperar a que termine la clasificación;
-cada factura sale de la cola en COLA_LLM_MAX_MINUTOS como mucho).
+cada factura sale de la cola como mucho COLA_LLM_MAX_MINUTOS después de su primer intento; con cargas grandes
+el cierre espera más, pero siempre termina).
 
 Sin reintentos: si la jornada queda sin reporte de cierre (alertas sin resolver, descuadre, error), se
 registra la notificación técnica JORNADA_SIN_CIERRE para el ADMIN (siempre que la jornada haya recibido
