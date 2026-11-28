@@ -1,6 +1,7 @@
 """API del agente."""
 
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ from ..application.clasificar_con_nlp import (
     invalidar_catalogo,
     procesar_carpeta,
 )
+from ..application.conocimiento import precalentar_en_segundo_plano
 from ..application.registrar_documento import clasificar_documento, guardar_documento
 from ..application.reportes import consolidar_reporte, estado_jornada, exportar_reporte
 from ..config import get_settings
@@ -80,7 +82,14 @@ validar_secreto(get_settings())
 # Los permisos están en agente.api.permisos.
 Autorizado = Depends(autorizar)
 
-app = FastAPI(title="Agente inteligente PUC", version="0.3.0")
+@asynccontextmanager
+async def _ciclo_de_vida(_: FastAPI):
+    # El modelo de embeddings se carga en segundo plano al arrancar (RF03: menos de 3 s por clasificación).
+    precalentar_en_segundo_plano(get_settings())
+    yield
+
+
+app = FastAPI(title="Agente inteligente PUC", version="0.3.0", lifespan=_ciclo_de_vida)
 # CORS solo para los orígenes de CORS_ORIGENES (vacío por defecto: ningún navegador de otro origen).
 app.add_middleware(
     CORSMiddleware,

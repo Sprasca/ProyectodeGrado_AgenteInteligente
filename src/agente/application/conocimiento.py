@@ -8,6 +8,7 @@ periódica del vigilante (scripts/recibir_facturas.py). Solo se vectoriza lo que
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 
@@ -59,6 +60,30 @@ class IndexacionPeriodica:
         except (ErrorEmbeddings, RepositorioNoDisponibleError) as exc:
             log.error("No se pudo actualizar la base de conocimiento del PUC: %s", exc)
         return True
+
+
+def precalentar_en_segundo_plano(settings: Settings) -> threading.Thread | None:
+    """
+    Carga el modelo de embeddings una vez por proceso, en un hilo, para que la primera clasificación no pague la
+    carga (y no supere los 3 s). Con PRECALENTAR_EMBEDDINGS=false no hace nada. Si falla, queda un ERROR y la
+    primera línea que lo necesite quedará en alerta con el motivo.
+    """
+    if not settings.precalentar_embeddings:
+        return None
+    from ..infrastructure.conocimiento.embeddings import generador_por_defecto
+
+    def precalentar() -> None:
+        inicio = time.perf_counter()
+        try:
+            generador_por_defecto().precalentar()
+        except ErrorEmbeddings as exc:
+            log.error("No se pudo precalentar el modelo de embeddings: %s", exc)
+            return
+        log.info("Modelo de embeddings listo en %d ms.", round((time.perf_counter() - inicio) * 1000))
+
+    hilo = threading.Thread(target=precalentar, name="precalentar-embeddings", daemon=True)
+    hilo.start()
+    return hilo
 
 
 def indexacion_por_defecto(settings: Settings) -> Callable[..., ResumenIndexacion]:

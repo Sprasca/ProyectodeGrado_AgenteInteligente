@@ -21,7 +21,11 @@ import signal
 import threading
 
 from agente.application.cierre import cierre_por_defecto
-from agente.application.conocimiento import IndexacionPeriodica, indexacion_por_defecto
+from agente.application.conocimiento import (
+    IndexacionPeriodica,
+    indexacion_por_defecto,
+    precalentar_en_segundo_plano,
+)
 from agente.application.notificaciones import despachador_por_defecto
 from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas, receptor_por_defecto
 from agente.config import get_settings
@@ -65,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         tareas.append(cierre.revisar)
     settings = get_settings()
+    if not args.sin_nlp:
+        precalentar_en_segundo_plano(settings)
     # La base de conocimiento del PUC se mantiene al día (cuentas, reglas o textos que cambien), cada minuto.
     tareas.append(IndexacionPeriodica(indexacion_por_defecto(settings), intervalo=60).revisar)
     if settings.correo_activo:

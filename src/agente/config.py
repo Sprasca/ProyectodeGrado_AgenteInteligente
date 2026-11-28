@@ -104,6 +104,9 @@ class Settings:
         self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.30"), "SIMILITUD_MINIMA")
         self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
         self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
+        # Cargar el modelo de embeddings al arrancar la API y el vigilante (las pruebas lo desactivan).
+        precalentar = obtener("PRECALENTAR_EMBEDDINGS", "true").strip().lower()
+        self.precalentar_embeddings = precalentar not in ("false", "0", "no")
         # Confianza de la factura: "lineas" (promedio de las líneas, el método original) o "valor" (ponderado por
         # el valor de cada línea). Pendiente de confirmar cuál se usa.
         self.metodo_confianza = obtener("METODO_CONFIANZA", "lineas").strip().lower()

@@ -13,6 +13,8 @@ os.environ["FUENTE_CATALOGO"] = "csv"
 os.environ["JWT_SECRETO"] = "secreto-solo-para-pruebas-0123456789-abcdefghijklmnop"
 os.environ["JWT_MINUTOS"] = "60"
 os.environ["CORS_ORIGENES"] = "http://permitido.test"
+# Nunca cargar (ni descargar) el modelo de embeddings real en las pruebas.
+os.environ["PRECALENTAR_EMBEDDINGS"] = "false"
 get_settings.cache_clear()
 
 

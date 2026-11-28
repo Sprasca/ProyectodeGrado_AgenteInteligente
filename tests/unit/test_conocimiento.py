@@ -98,3 +98,29 @@ def test_la_indexacion_periodica_respeta_el_intervalo_y_no_detiene_el_proceso(ca
 def test_el_generador_falso_puede_fallar():
     with pytest.raises(ErrorEmbeddings):
         EmbeddingsFalsos(falla=True).vectores(["x"])
+
+
+def test_precalentar_carga_el_modelo_una_vez_en_segundo_plano(monkeypatch, caplog):
+    from types import SimpleNamespace
+
+    import agente.infrastructure.conocimiento.embeddings as embeddings
+    from agente.application.conocimiento import precalentar_en_segundo_plano
+
+    cargas = []
+
+    class Falso:
+        def precalentar(self):
+            cargas.append(1)
+
+    monkeypatch.setattr(embeddings, "generador_por_defecto", lambda: Falso())
+    assert precalentar_en_segundo_plano(SimpleNamespace(precalentar_embeddings=False)) is None
+    with caplog.at_level(logging.INFO, logger="agente.conocimiento"):
+        hilo = precalentar_en_segundo_plano(SimpleNamespace(precalentar_embeddings=True))
+        hilo.join(timeout=5)
+    assert cargas == [1] and "Modelo de embeddings listo" in caplog.text
+
+
+def test_las_pruebas_nunca_precalientan_el_modelo_real():
+    from agente.config import get_settings
+
+    assert get_settings().precalentar_embeddings is False
