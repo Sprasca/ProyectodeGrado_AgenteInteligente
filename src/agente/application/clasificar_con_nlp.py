@@ -205,11 +205,12 @@ def clasificar_hibrido(
 ) -> ResultadoClasificacion:
     """Reglas primero; para las líneas SIN_REGLA, la base de conocimiento del PUC y el LLM (RF03)."""
     catalogo = catalogo or catalogo_por_defecto()
-    umbral = umbral if umbral is not None else get_settings().umbral_confianza
+    settings = get_settings()
+    umbral = umbral if umbral is not None else settings.umbral_confianza
     decisiones: dict[str, DecisionLinea] = {}
     if usar_nlp and factura.es_venta:
         decisiones = decidir_lineas_sin_regla(factura, catalogo, contexto or contexto_por_defecto())
-    return clasificar(factura, catalogo, umbral, decisiones)
+    return clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
 
 
 def procesar_carpeta(

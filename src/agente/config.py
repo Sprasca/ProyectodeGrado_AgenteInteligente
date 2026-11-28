@@ -104,6 +104,11 @@ class Settings:
         self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.30"), "SIMILITUD_MINIMA")
         self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
         self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
+        # Confianza de la factura: "lineas" (promedio de las líneas, el método original) o "valor" (ponderado por
+        # el valor de cada línea). Pendiente de confirmar cuál se usa.
+        self.metodo_confianza = obtener("METODO_CONFIANZA", "lineas").strip().lower()
+        if self.metodo_confianza not in ("lineas", "valor"):
+            raise ValueError(f"METODO_CONFIANZA debe ser 'lineas' o 'valor', no {self.metodo_confianza!r}.")
         # Notificaciones por correo (RF04), canal OPCIONAL: solo con SMTP_HOST y SMTP_REMITENTE. Sin ellas,
         # solo la bandeja de la aplicación, sin errores.
         self.smtp_host = obtener("SMTP_HOST", "").strip()

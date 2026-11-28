@@ -64,8 +64,22 @@ def emparejar_linea(linea: LineaFactura, reglas: tuple[ReglaIngreso, ...]) -> Cl
     )
 
 
-def confianza_de_la_factura(lineas: list[ClasificacionLinea]) -> Decimal:
-    """Promedio de las confianzas de las líneas (con solo reglas: la proporción de líneas clasificadas)."""
+METODOS_CONFIANZA = ("lineas", "valor")
+
+
+def confianza_de_la_factura(
+    lineas: list[ClasificacionLinea], valores: list[Decimal] | None = None, metodo: str = "lineas"
+) -> Decimal:
+    """
+    METODO_CONFIANZA:
+    - "lineas" (por defecto): promedio simple de las confianzas de las líneas; con solo reglas, la proporción de
+      líneas clasificadas (el método original).
+    - "valor": promedio ponderado por el valor de cada línea, para que una línea pequeña sin clasificar pese
+      menos que una grande. Si todas las líneas valen 0, se usa el promedio simple.
+    """
+    if metodo == "valor" and valores is not None and (total := sum(valores, CERO)) > 0:
+        ponderada = sum((linea.confianza * valor for linea, valor in zip(lineas, valores, strict=True)), CERO)
+        return (ponderada / total).quantize(Decimal("0.001"))
     return (sum((linea.confianza for linea in lineas), CERO) / Decimal(len(lineas))).quantize(Decimal("0.001"))
 
 
@@ -74,6 +88,7 @@ def clasificar(
     catalogo: CatalogoPUC,
     umbral_confianza: Decimal = Decimal("0.80"),
     decisiones: Mapping[str, DecisionLinea] | None = None,
+    metodo_confianza: str = "lineas",
 ) -> ResultadoClasificacion:
     """
     Aplica las reglas del catálogo (data/puc) y construye el asiento de partida doble.
@@ -155,7 +170,7 @@ def clasificar(
         motivos.append("Ninguna línea pudo clasificarse con las reglas actuales.")
         return en_alerta(Decimal("0"))
 
-    confianza = confianza_de_la_factura(lineas)
+    confianza = confianza_de_la_factura(lineas, [linea.valor_linea for linea in factura.lineas], metodo_confianza)
 
     valor_iva = Decimal("0")
     for imp in factura.impuestos:
