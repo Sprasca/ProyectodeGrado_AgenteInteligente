@@ -1,0 +1,100 @@
+"""Cola del LLM (RF03): lo que se decide de una factura EN_COLA_LLM en cada intento.
+
+Un trabajador atiende la cola en orden de llegada. En cada intento la factura:
+- se termina (Terminar): la clasificación con la sugerencia del LLM, o sin ella si superó COLA_LLM_MAX_MINUTOS
+  en la cola o COLA_LLM_MAX_INTENTOS fallos (429 y fallas transitorias);
+- o espera (Reintentar): lo que indique Groq en el 429, una espera creciente si no lo indica, o la pausa de la
+  cola completa si la clave es inválida (401, que no cuenta como intento).
+Mientras la cabeza espera, toda la cola espera: el límite de Groq es de la cuenta, no de la factura.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .enums import TipoDocumento
+from .notificaciones import Causa
+from .resultado import ResultadoClasificacion
+
+ESPERA_BASE_S = 2.0  # espera creciente sin indicación de Groq: 2, 4, 8... segundos
+ESPERA_MAXIMA_S = 60.0
+ESPERA_SIN_TRABAJO_S = 2.0  # cola vacía o atendida por otro proceso: volver a mirar en 2 s
+
+
+@dataclass(frozen=True)
+class Paso:
+    """Lo que pasó en una vuelta del trabajador. espera: segundos hasta la siguiente vuelta."""
+
+    atendida: bool
+    espera: float
+
+
+@dataclass(frozen=True)
+class PoliticaCola:
+    max_minutos: float = 30
+    max_intentos: int = 10
+    pausa_clave_invalida_s: float = 60  # con 401, la cola completa se pausa y se vuelve a probar cada 60 s
+
+
+@dataclass(frozen=True)
+class ItemCola:
+    """La cabeza de la cola: la transacción, su documento original y su historia en la cola."""
+
+    transaccion_id: uuid.UUID
+    numero_factura: str
+    encolada_en: datetime
+    intentos: int
+    proximo_intento_en: datetime
+    ultimo_error: str | None
+    contenido: bytes
+    tipo: TipoDocumento
+
+
+@dataclass(frozen=True)
+class Terminar:
+    """Sale de la cola con este resultado (evento CLASIFICADA y, si queda EN_ALERTA, su notificación)."""
+
+    resultado: ResultadoClasificacion
+    avisos: tuple[Causa, ...] = ()  # notificaciones técnicas para el ADMIN
+    groq_respondio: bool = False  # Groq volvió a responder: la alerta de clave inválida queda atendida
+
+
+@dataclass(frozen=True)
+class Reintentar:
+    """Sigue en la cola: no se intenta antes de proximo_intento_en."""
+
+    proximo_intento_en: datetime
+    error: str
+    cuenta_como_intento: bool  # 429 y fallas transitorias sí; la clave inválida (401) no
+    avisos: tuple[Causa, ...] = ()
+
+
+Desenlace = Terminar | Reintentar
+
+
+def espera_creciente(intentos: int) -> float:
+    """Segundos de espera después del intento número `intentos` (desde 1), sin indicación de Groq."""
+    return min(ESPERA_MAXIMA_S, ESPERA_BASE_S * 2 ** max(0, intentos - 1))
+
+
+def limite_en_cola(item: ItemCola, politica: PoliticaCola) -> datetime:
+    return item.encolada_en + timedelta(minutes=politica.max_minutos)
+
+
+def vencida(item: ItemCola, ahora: datetime, politica: PoliticaCola) -> bool:
+    return ahora >= limite_en_cola(item, politica)
+
+
+def ms_en_cola(item: ItemCola, ahora: datetime) -> int:
+    return max(0, round((ahora - item.encolada_en).total_seconds() * 1000))
+
+
+def motivo_por_tiempo(item: ItemCola, politica: PoliticaCola) -> str:
+    error = f" Último error: {item.ultimo_error}" if item.ultimo_error else ""
+    return f"No se obtuvo la sugerencia del LLM en {politica.max_minutos:g} minutos en la cola.{error}"
+
+
+def motivo_por_intentos(intentos: int, error: str) -> str:
+    return f"No se obtuvo la sugerencia del LLM tras {intentos} intentos fallidos. Último error: {error}"

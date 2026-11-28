@@ -120,6 +120,12 @@ class Settings:
         self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.45"), "SIMILITUD_MINIMA")
         self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
         self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
+        # Cola del LLM: una factura sale sin sugerencia (EN_ALERTA, aviso al ADMIN) si lleva más de
+        # COLA_LLM_MAX_MINUTOS en la cola o acumula COLA_LLM_MAX_INTENTOS fallos (429 y fallas transitorias).
+        self.cola_llm_max_minutos = _entero_positivo(obtener("COLA_LLM_MAX_MINUTOS", "30"), "COLA_LLM_MAX_MINUTOS")
+        self.cola_llm_max_intentos = _entero_positivo(obtener("COLA_LLM_MAX_INTENTOS", "10"), "COLA_LLM_MAX_INTENTOS")
+        # Trabajador de la cola en la API y en el vigilante (las pruebas lo desactivan).
+        self.cola_llm_trabajador = _booleano(obtener("COLA_LLM_TRABAJADOR", "true"), "COLA_LLM_TRABAJADOR")
         # Cargar el modelo de embeddings al arrancar la API y el vigilante (las pruebas lo desactivan).
         precalentar = obtener("PRECALENTAR_EMBEDDINGS", "true").strip().lower()
         self.precalentar_embeddings = precalentar not in ("false", "0", "no")

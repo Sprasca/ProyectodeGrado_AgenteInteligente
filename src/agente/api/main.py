@@ -20,6 +20,7 @@ from ..application.clasificar_con_nlp import (
     invalidar_catalogo,
     procesar_carpeta,
 )
+from ..application.cola_llm import iniciar_trabajador
 from ..application.conocimiento import precalentar_en_segundo_plano
 from ..application.registrar_documento import clasificar_documento, guardar_documento
 from ..application.reportes import consolidar_reporte, estado_jornada, exportar_reporte
@@ -86,7 +87,13 @@ Autorizado = Depends(autorizar)
 async def _ciclo_de_vida(_: FastAPI):
     # El modelo de embeddings se carga en segundo plano al arrancar (RF03: menos de 3 s por clasificación).
     precalentar_en_segundo_plano(get_settings())
+    # Trabajador de la cola del LLM (si el vigilante también corre, el candado de la base deja trabajar a uno).
+    trabajador = iniciar_trabajador(get_settings())
     yield
+    if trabajador is not None:
+        hilo, detener = trabajador
+        detener.set()
+        hilo.join(timeout=15)
 
 
 app = FastAPI(title="Agente inteligente PUC", version="0.3.0", lifespan=_ciclo_de_vida)

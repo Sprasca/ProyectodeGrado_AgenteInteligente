@@ -370,6 +370,18 @@ def _partida_modelo(p: Partida) -> PartidaModel:
     )
 
 
+def aplicar_clasificacion(t: TransaccionModel, resultado: ResultadoClasificacion) -> None:
+    """Lo que decidió la clasificación, sobre una transacción ya guardada (la cola del LLM al terminarla)."""
+    t.estado = resultado.estado.value
+    t.confianza = resultado.confianza
+    t.reglas_aplicadas = list(resultado.reglas_aplicadas)
+    t.motivos_alerta = list(resultado.motivos_alerta)
+    t.detalle_lineas = detalle_lineas(resultado)
+    t.partidas = [_partida_modelo(p) for p in resultado.asiento.partidas] if resultado.asiento is not None else []
+    for columna, valor in columnas_de_tiempo(resultado).items():
+        setattr(t, columna, valor)
+
+
 class RepositorioSQL:
     """Implementación sobre PostgreSQL con SQLAlchemy."""
 

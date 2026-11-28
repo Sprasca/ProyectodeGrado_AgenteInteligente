@@ -15,6 +15,7 @@ os.environ["JWT_MINUTOS"] = "60"
 os.environ["CORS_ORIGENES"] = "http://permitido.test"
 # Nunca cargar (ni descargar) el modelo de embeddings real en las pruebas.
 os.environ["PRECALENTAR_EMBEDDINGS"] = "false"
+os.environ["COLA_LLM_TRABAJADOR"] = "false"  # ninguna prueba arranca el trabajador de la cola por su cuenta
 get_settings.cache_clear()
 
 

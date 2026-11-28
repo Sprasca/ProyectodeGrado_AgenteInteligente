@@ -247,6 +247,23 @@ def decidir_lineas_sin_regla(
     return decisiones
 
 
+def clasificar_sin_sugerencia(
+    factura: Factura, catalogo: CatalogoPUC, motivo: str, umbral: Decimal | None = None
+) -> ResultadoClasificacion:
+    """Las reglas, y las líneas que necesitaban al LLM quedan SIN_REGLA con el motivo (la factura, EN_ALERTA)."""
+    settings = get_settings()
+    umbral = umbral if umbral is not None else settings.umbral_confianza
+    inicio = time.perf_counter()
+    evidencia = {"resultado": "no clasificada", "motivo": motivo}
+    decisiones = {
+        linea.id: DecisionLinea(None, Decimal("0"), evidencia, motivo)
+        for linea in factura.lineas
+        if emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA
+    }
+    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    return replace(resultado, tiempos=TiemposClasificacion(_ms(inicio)))
+
+
 def clasificar_hibrido(
     factura: Factura,
     catalogo: CatalogoPUC | None = None,

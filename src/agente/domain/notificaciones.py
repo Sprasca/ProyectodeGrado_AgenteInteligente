@@ -382,3 +382,41 @@ def causa_correo_no_enviado(envio: EnvioPendiente, intentos: int, error: str) ->
 
 def causa_jornada_sin_cierre(jornada: date, mensaje: str, datos: dict[str, Any]) -> Causa:
     return Causa(TipoNotificacion.JORNADA_SIN_CIERRE, clave_jornada(jornada), mensaje, datos, fecha_jornada=jornada)
+
+
+# --- Cola del LLM (RF03) ---------------------------------------------------------------------------------------
+
+CLAVE_LLM_CLAVE_INVALIDA = "llm:clave-invalida"
+
+
+def causa_llm_clave_invalida(error: str, numero_factura: str) -> Causa:
+    """401 de Groq: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta."""
+    mensaje = (
+        f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
+        f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
+        "el siguiente intento la vuelve a leer, sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS en la "
+        "cola pasa a alerta sin sugerencia."
+    )
+    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, {"error": error})
+
+
+def resolucion_llm_disponible() -> str:
+    return "Groq volvió a responder: la cola del LLM continúa."
+
+
+def causa_llm_sin_sugerencia(
+    transaccion_id: uuid.UUID, numero_factura: str, motivo: str, fecha_jornada: date | None
+) -> Causa:
+    """Una factura salió de la cola sin la sugerencia del LLM (tiempo o intentos agotados)."""
+    mensaje = (
+        f"ALERTA TÉCNICA: la factura {numero_factura} salió de la cola del LLM sin sugerencia y quedó en alerta. "
+        f"{motivo}"
+    )
+    return Causa(
+        TipoNotificacion.LLM_NO_DISPONIBLE,
+        f"llm:sin-sugerencia:{transaccion_id}",
+        mensaje,
+        {"numero_factura": numero_factura, "motivo": motivo},
+        transaccion_id=transaccion_id,
+        fecha_jornada=fecha_jornada,
+    )
