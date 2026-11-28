@@ -13,6 +13,11 @@ Requisitos: base migrada, sembrada e indexada (scripts/indexar_puc.py), FUENTE_C
 Uso:
     uv run python scripts/medir_clasificacion.py                    # tiempos y calibración
     uv run python scripts/medir_clasificacion.py --repeticiones 3   # cada factura 3 veces
+    uv run python scripts/medir_clasificacion.py --pausa 20         # espera 20 s antes de cada factura con LLM
+
+--pausa separa la latencia de Groq de su límite de tokens por minuto: sin pausa, en el plan gratuito
+(8.000 tokens por minuto, unos 2.000 por factura) desde la quinta factura seguida Groq responde 429 y el SDK
+reintenta después de esperar, así que el tiempo medido incluye esa espera.
 """
 
 from __future__ import annotations
@@ -69,6 +74,7 @@ def percentil(valores: list[float], p: float) -> float:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repeticiones", type=int, default=1)
+    parser.add_argument("--pausa", type=float, default=0, help="segundos de espera antes de cada factura con LLM")
     args = parser.parse_args(argv)
     settings = get_settings()
 
@@ -93,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     esperadas, mejores_erradas, fuera_de_k = [], [], 0
     for _ in range(args.repeticiones):
         for nombre, contenido, esperada in facturas_de_prueba():
+            if args.pausa and esperada:
+                time.sleep(args.pausa)
             r = clasificar_documento(contenido, TipoDocumento.XML, usar_nlp=True)
             t = r.tiempos
             totales.append(t.total_ms)
