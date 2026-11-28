@@ -1,12 +1,18 @@
 """Cola del LLM (RF03): lo que se decide de una factura EN_COLA_LLM en cada intento.
 
 Un trabajador atiende la cola en orden de llegada. En cada intento la factura:
-- se termina (Terminar): la clasificación con la sugerencia del LLM, o sin ella si pasaron COLA_LLM_MAX_MINUTOS
-  desde su PRIMER intento (esperar el turno no gasta el límite) o acumuló COLA_LLM_MAX_INTENTOS fallos (429 y
-  fallas transitorias);
+- se termina (Terminar): la clasificación con la sugerencia del LLM, o sin ella si se le acabó el límite o
+  acumuló COLA_LLM_MAX_INTENTOS fallos (429 y fallas transitorias);
 - o espera (Reintentar): lo que indique Groq en el 429, una espera creciente si no lo indica, o la pausa de la
   cola completa si la clave es inválida (401, que no cuenta como intento).
 Mientras la cabeza espera, toda la cola espera: el límite de Groq es de la cuenta, no de la factura.
+
+Límite de COLA_LLM_MAX_MINUTOS, según la clase de espera:
+- esperar el turno (la cola avanza, o Groq pide esperar con un 429) no lo gasta: corre desde el primer intento;
+- una pausa por configuración (clave inválida o modelo inexistente) sí lo gasta, para toda la cola a la vez:
+  corre desde el inicio de la pausa o desde la llegada de la factura, lo que sea más reciente (pausa_desde), y se
+  revisa para todas en cada vuelta. Las que estaban en cola al empezar la pausa salen juntas. Si la pausa se
+  resuelve antes, la cola sigue normal y la pausa no les gastó nada de su límite desde el primer intento.
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ class ItemCola:
     contenido: bytes
     tipo: TipoDocumento
     primer_intento_en: datetime | None = None  # None: todavía espera su turno
+    pausa_desde: datetime | None = None  # None: la cola no está en pausa por configuración
 
 
 @dataclass(frozen=True)
@@ -60,7 +67,7 @@ class Terminar:
 
     resultado: ResultadoClasificacion
     avisos: tuple[Causa, ...] = ()  # notificaciones técnicas para el ADMIN
-    groq_respondio: bool = False  # Groq volvió a responder: la alerta de clave inválida queda atendida
+    groq_respondio: bool = False  # Groq respondió: termina la pausa y su alerta queda atendida
 
 
 @dataclass(frozen=True)
@@ -69,8 +76,10 @@ class Reintentar:
 
     proximo_intento_en: datetime
     error: str
-    cuenta_como_intento: bool  # 429 y fallas transitorias sí; la clave inválida (401) no
+    cuenta_como_intento: bool  # 429 y fallas transitorias sí; la configuración inválida (401, 404) no
     avisos: tuple[Causa, ...] = ()
+    pausa_cola: bool = False  # configuración inválida: la cola completa entra en pausa (gasta el límite de todas)
+    groq_respondio: bool = False  # un 429 también prueba que la clave y el modelo sirven: termina la pausa
 
 
 Desenlace = Terminar | Reintentar
@@ -82,10 +91,12 @@ def espera_creciente(intentos: int) -> float:
 
 
 def limite_en_cola(item: ItemCola, politica: PoliticaCola) -> datetime | None:
-    """COLA_LLM_MAX_MINUTOS desde el primer intento; None si aún no le ha tocado (esperar el turno no cuenta)."""
-    if item.primer_intento_en is None:
-        return None
-    return item.primer_intento_en + timedelta(minutes=politica.max_minutos)
+    """
+    En pausa: COLA_LLM_MAX_MINUTOS desde pausa_desde (y el límite desde el primer intento no corre). Si no:
+    desde el primer intento; None si aún no le ha tocado (esperar el turno no cuenta).
+    """
+    desde = item.pausa_desde or item.primer_intento_en
+    return None if desde is None else desde + timedelta(minutes=politica.max_minutos)
 
 
 def vencida(item: ItemCola, ahora: datetime, politica: PoliticaCola) -> bool:
@@ -109,6 +120,18 @@ def motivo_por_tiempo(item: ItemCola, politica: PoliticaCola) -> str:
         f"No se obtuvo la sugerencia del LLM en {politica.max_minutos:g} minutos desde su primer intento en la cola."
         f"{error}"
     )
+
+
+def motivo_por_pausa(item: ItemCola, politica: PoliticaCola) -> str:
+    error = f" Último error: {item.ultimo_error}" if item.ultimo_error else ""
+    return (
+        f"No se obtuvo la sugerencia del LLM: la cola estuvo en pausa {politica.max_minutos:g} minutos por la "
+        f"configuración de Groq (clave inválida o modelo inexistente).{error}"
+    )
+
+
+def motivo_de_vencimiento(item: ItemCola, politica: PoliticaCola) -> str:
+    return motivo_por_pausa(item, politica) if item.pausa_desde else motivo_por_tiempo(item, politica)
 
 
 def motivo_por_intentos(intentos: int, error: str) -> str:

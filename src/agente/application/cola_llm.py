@@ -10,8 +10,9 @@ las atiende una a una, en orden de llegada:
 - Sin reintentos del SDK de Groq: con 429 espera lo que indica Groq (o una espera creciente); con 401 (clave
   inválida) o 404 model_not_found (modelo inexistente) pausa la cola completa y vuelve a probar cada minuto,
   releyendo el .env (la clave o el modelo arreglados se toman sin reiniciar).
-- Límite por factura: COLA_LLM_MAX_MINUTOS desde su primer intento (esperar el turno no cuenta) o
-  COLA_LLM_MAX_INTENTOS fallos (el 401 y el 404 no cuentan). Al superarlo, la factura queda EN_ALERTA sin
+- Límite por factura: COLA_LLM_MAX_MINUTOS desde su primer intento (esperar el turno no cuenta), o desde el
+  inicio de la pausa (o su llegada, si fue después) mientras la cola esté en pausa por configuración, para todas
+  a la vez; o COLA_LLM_MAX_INTENTOS fallos (el 401 y el 404 no cuentan). Al superarlo, la factura queda EN_ALERTA sin
   sugerencia y se avisa al ADMIN (LLM_NO_DISPONIBLE).
 """
 
@@ -34,8 +35,8 @@ from ..domain.cola_llm import (
     Reintentar,
     Terminar,
     espera_creciente,
+    motivo_de_vencimiento,
     motivo_por_intentos,
-    motivo_por_tiempo,
     ms_en_cola,
     vencida,
 )
@@ -109,7 +110,7 @@ def atender_item(
 ) -> Desenlace:
     """Un intento con la cabeza de la cola. Nunca lanza un ErrorGroq: lo convierte en el desenlace."""
     if vencida(item, ahora, politica):
-        return sin_sugerencia(item, ahora, motivo_por_tiempo(item, politica))
+        return sin_sugerencia(item, ahora, motivo_de_vencimiento(item, politica))
     try:
         resultado = clasificar(item)
     except ConfiguracionGroqInvalida as exc:
@@ -118,7 +119,8 @@ def atender_item(
         al_rechazar_clave()  # el siguiente intento vuelve a leer GROQ_API_KEY y GROQ_MODELO del .env
         log.error("La configuración de Groq no sirve: la cola del LLM queda en pausa (%s).", exc)
         proximo = ahora + timedelta(seconds=politica.pausa_clave_invalida_s)
-        return Reintentar(proximo, str(exc), False, (_aviso_de_configuracion(exc, item),))
+        aviso = _aviso_de_configuracion(exc, item)
+        return Reintentar(proximo, str(exc), False, (aviso,), pausa_cola=True)
     except ErrorGroq as exc:
         intentos = item.intentos + 1
         if intentos >= politica.max_intentos:
@@ -133,7 +135,8 @@ def atender_item(
             politica.max_intentos,
             exc,
         )
-        return Reintentar(ahora + timedelta(seconds=espera), str(exc), True)
+        respondio = isinstance(exc, LimiteGroq)  # un 429 prueba que la clave y el modelo sirven
+        return Reintentar(ahora + timedelta(seconds=espera), str(exc), True, groq_respondio=respondio)
     tiempos = replace(resultado.tiempos, cola_ms=ms_en_cola(item, ahora)) if resultado.tiempos else None
     return Terminar(replace(resultado, tiempos=tiempos), groq_respondio=True)
 

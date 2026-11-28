@@ -18,9 +18,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from ...domain.cola_llm import (
@@ -53,6 +53,7 @@ def datos_de_cola(item: ItemCola) -> dict:
     return {
         "encolada_en": item.encolada_en.isoformat(),
         "primer_intento_en": primer,
+        "pausa_desde": item.pausa_desde.isoformat() if item.pausa_desde else None,
         "intentos": item.intentos,
         "ultimo_error": item.ultimo_error,
     }
@@ -77,6 +78,7 @@ class ColaLLMSQL:
             contenido=documento.contenido,
             tipo=TipoDocumento(documento.tipo),
             primer_intento_en=fila.primer_intento_en,
+            pausa_desde=fila.pausa_desde,
         )
 
     def atender_siguiente(
@@ -85,6 +87,21 @@ class ColaLLMSQL:
         with transaccion_bd(self._fabrica) as sesion:
             if not sesion.scalar(select(func.pg_try_advisory_xact_lock(CANDADO_COLA_LLM))):
                 return Paso(False, ESPERA_SIN_TRABAJO_S)  # otro proceso está atendiendo la cola
+            limite_de_pausa = self._marcar_llegadas_en_pausa(sesion, politica)
+            # En pausa, el límite se revisa para TODA la cola: las vencidas salen juntas, en esta misma vuelta.
+            if limite_de_pausa is not None and limite_de_pausa <= ahora:
+                umbral = ahora - timedelta(minutes=politica.max_minutos)
+                vencidas = sesion.scalars(
+                    select(ColaLLMModel)
+                    .where(ColaLLMModel.pausa_desde <= umbral)
+                    .order_by(ColaLLMModel.orden)
+                    .with_for_update(skip_locked=True)
+                ).all()
+                for fila in vencidas:
+                    item = self._item(sesion, fila)
+                    self._guardar(sesion, fila, item, atender(item, ahora), ahora)
+                if vencidas:
+                    return Paso(True, 0)
             fila = sesion.scalars(
                 select(ColaLLMModel).order_by(ColaLLMModel.orden).limit(1).with_for_update(skip_locked=True)
             ).first()
@@ -92,33 +109,88 @@ class ColaLLMSQL:
                 return Paso(False, ESPERA_SIN_TRABAJO_S)
             item = self._item(sesion, fila)
             if item.proximo_intento_en > ahora and not vencida(item, ahora, politica):
-                hasta = hasta_cuando_espera(item, politica)
-                return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
+                return self._esperar(sesion, item, ahora, politica)
             if fila.primer_intento_en is None:  # desde aquí corre COLA_LLM_MAX_MINUTOS
                 fila.primer_intento_en = ahora
                 item = replace(item, primer_intento_en=ahora)
             desenlace = atender(item, ahora)
-            for aviso in desenlace.avisos:
-                notificar_en_sesion(sesion, aviso)
+            self._guardar(sesion, fila, item, desenlace, ahora)
             if isinstance(desenlace, Reintentar):
-                fila.intentos += 1 if desenlace.cuenta_como_intento else 0
-                fila.proximo_intento_en = desenlace.proximo_intento_en
-                fila.ultimo_error = desenlace.error
-                hasta = hasta_cuando_espera(replace(item, proximo_intento_en=desenlace.proximo_intento_en), politica)
-                return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
-            t = sesion.get(TransaccionModel, item.transaccion_id, options=[selectinload(TransaccionModel.partidas)])
-            aplicar_clasificacion(t, desenlace.resultado)
-            despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
-            sesion.add(nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=despues))
-            sesion.delete(fila)
-            sesion.flush()
-            if t.estado == EstadoTransaccion.EN_ALERTA.value:
-                # Recién ahora: mientras estuvo en la cola no hubo notificación al contador ni al auxiliar.
-                notificar_en_sesion(sesion, causa_transaccion_en_alerta(a_registro(t)))
-            if desenlace.groq_respondio:
-                for clave in CLAVES_LLM_CONFIGURACION:
-                    atender_en_sesion(sesion, TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
+                sesion.flush()
+                sesion.refresh(fila)
+                return self._esperar(sesion, self._item(sesion, fila), ahora, politica)
             return Paso(True, 0)
+
+    def _marcar_llegadas_en_pausa(self, sesion: Session, politica: PoliticaCola) -> datetime | None:
+        """
+        Si la cola está en pausa, las facturas que llegaron durante ella cuentan su límite desde su llegada (o desde
+        el inicio de la pausa, si es más reciente). Devuelve el límite de pausa más próximo (None: sin pausa).
+        """
+        inicio = sesion.scalar(select(func.min(ColaLLMModel.pausa_desde)))
+        if inicio is None:
+            return None
+        motivo = sesion.scalar(
+            select(ColaLLMModel.ultimo_error)
+            .where(ColaLLMModel.pausa_desde.is_not(None))
+            .order_by(ColaLLMModel.orden)
+            .limit(1)
+        )
+        sesion.execute(
+            update(ColaLLMModel)
+            .where(ColaLLMModel.pausa_desde.is_(None))
+            .values(pausa_desde=func.greatest(ColaLLMModel.encolada_en, inicio), ultimo_error=motivo)
+        )
+        return inicio + timedelta(minutes=politica.max_minutos)
+
+    def _esperar(self, sesion: Session, cabeza: ItemCola, ahora: datetime, politica: PoliticaCola) -> Paso:
+        """Hasta el próximo intento de la cabeza, su límite o el límite de pausa más próximo de la cola."""
+        hasta = hasta_cuando_espera(cabeza, politica)
+        inicio_pausa = sesion.scalar(select(func.min(ColaLLMModel.pausa_desde)))
+        if inicio_pausa is not None:
+            hasta = min(hasta, inicio_pausa + timedelta(minutes=politica.max_minutos))
+        return Paso(False, max(0.05, (hasta - ahora).total_seconds()))
+
+    def _guardar(
+        self, sesion: Session, fila: ColaLLMModel, item: ItemCola, desenlace: Desenlace, ahora: datetime
+    ) -> None:
+        """El desenlace de un intento, en la misma transacción de la vuelta."""
+        for aviso in desenlace.avisos:
+            notificar_en_sesion(sesion, aviso)
+        if desenlace.groq_respondio:
+            # La clave y el modelo sirven: termina la pausa. No gastó nada del límite desde el primer intento: este se
+            # corre lo que duró la pausa.
+            en_pausa = sesion.scalars(select(ColaLLMModel).where(ColaLLMModel.pausa_desde.is_not(None))).all()
+            for otra in en_pausa:
+                if otra.primer_intento_en is not None:
+                    otra.primer_intento_en += max(timedelta(0), ahora - otra.pausa_desde)
+                otra.pausa_desde = None
+            for clave in CLAVES_LLM_CONFIGURACION:
+                atender_en_sesion(sesion, TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
+        if isinstance(desenlace, Reintentar):
+            fila.intentos += 1 if desenlace.cuenta_como_intento else 0
+            fila.proximo_intento_en = desenlace.proximo_intento_en
+            fila.ultimo_error = desenlace.error
+            if desenlace.pausa_cola:
+                # Empieza la pausa (si no estaba): gasta el límite de toda la cola desde ahora.
+                sesion.flush()
+                sesion.execute(
+                    update(ColaLLMModel)
+                    .where(ColaLLMModel.pausa_desde.is_(None))
+                    .values(
+                        pausa_desde=func.greatest(ColaLLMModel.encolada_en, ahora),
+                        ultimo_error=desenlace.error,
+                    )
+                )
+            return
+        t = sesion.get(TransaccionModel, item.transaccion_id, options=[selectinload(TransaccionModel.partidas)])
+        aplicar_clasificacion(t, desenlace.resultado)
+        despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
+        sesion.add(nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=despues))
+        sesion.delete(fila)
+        sesion.flush()
+        if t.estado == EstadoTransaccion.EN_ALERTA.value:
+            # Recién ahora: mientras estuvo en la cola no hubo notificación al contador ni al auxiliar.
+            notificar_en_sesion(sesion, causa_transaccion_en_alerta(a_registro(t)))
 
     def registrar_falla(
         self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime

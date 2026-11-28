@@ -5,7 +5,9 @@ Cada módulo define los fixtures:
 - `transacciones`: el repositorio de transacciones (guarda en la cola);
 - `cola`: la cola sobre ese repositorio;
 - `notificaciones`: el repositorio de notificaciones;
-- `usuarios`: {"contador", "auxiliar", "admin"} → id.
+- `usuarios`: {"contador", "auxiliar", "admin"} → id;
+- `fijar_llegada`: fijar_llegada(id_, instante) cambia la hora de llegada a la cola (encolada_en), para simular
+  una factura que llega a mitad de una pausa con el reloj falso.
 Nunca se llama a Groq ni se carga el modelo de embeddings.
 """
 
@@ -74,8 +76,9 @@ class GroqFalso:
 
 class ContratoColaLLM:
     @pytest.fixture(autouse=True)
-    def _ayudas(self, transacciones, cola, notificaciones, usuarios, catalogo):
+    def _ayudas(self, transacciones, cola, notificaciones, usuarios, catalogo, fijar_llegada):
         self.repo, self.cola, self.n, self.u, self.catalogo = transacciones, cola, notificaciones, usuarios, catalogo
+        self.fijar_llegada = fijar_llegada
         self.ahora = datetime.now(UTC) + timedelta(seconds=1)  # después de encolar
 
     def encolar(self, descripcion=SIN_REGLA):
@@ -233,27 +236,77 @@ class ContratoColaLLM:
             assert self.repo.obtener(id_).detalle_lineas[0]["cuenta_ingreso"] == "4145"  # con sugerencia
         assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, True)]  # atendida sola
 
+    def correr_hasta(self, trabajador, instante):
+        """Vueltas del trabajador, con el reloj avanzando lo que pide cada espera, sin pasar de `instante`."""
+        for _ in range(500):
+            if not self.cola.pendientes() or self.ahora >= instante:
+                return
+            paso = trabajador.paso()
+            if not paso.atendida:
+                self.ahora = min(self.ahora + timedelta(seconds=paso.espera), instante)
+
     @pytest.mark.parametrize("configuracion", CONFIGURACION_INVALIDA, ids=["401-clave", "404-modelo"])
-    def test_configuracion_sin_arreglo_cada_factura_sale_sin_sugerencia_al_superar_los_minutos(self, configuracion):
-        primera, segunda = self.encolar(), self.encolar()
+    def test_pausa_de_30_minutos_con_10_facturas_salen_juntas_al_vencer(self, configuracion):
+        ids = [self.encolar() for _ in range(10)]
         error, _ = configuracion
         groq = GroqFalso(self.catalogo, error)
         trabajador = self.trabajador(groq, PoliticaCola(max_minutos=30, max_intentos=2))
-        for _ in range(200):
-            if not self.cola.pendientes():
-                break
-            paso = trabajador.paso()
-            if not paso.atendida:
-                self.avanzar(paso.espera)
-        for id_ in (primera, segunda):
+        inicio = self.ahora
+        assert not trabajador.paso().atendida  # empieza la pausa
+        self.correr_hasta(trabajador, inicio + timedelta(minutes=30) - timedelta(seconds=1))
+        assert self.cola.pendientes() == 10  # nadie salió antes de los 30 minutos
+        self.ahora = inicio + timedelta(minutes=30)
+        assert trabajador.paso().atendida and self.cola.pendientes() == 0  # las 10 en la misma vuelta
+        for id_ in ids:
             t = self.repo.obtener(id_)
             assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
-            assert any("en 30 minutos desde su primer intento" in m and str(error) in m for m in t.motivos_alerta)
-        # Cada una tuvo sus 30 minutos desde su primer intento (la segunda empezó cuando salió la primera), con un
-        # intento por minuto; max_intentos=2 no aplica a la configuración inválida.
-        assert 55 <= groq.llamadas <= 62
-        admin = self.tipos("admin")
-        assert admin.count((T.LLM_NO_DISPONIBLE, False)) == 3  # la de configuración y una por factura sin sugerencia
+            assert any("en pausa 30 minutos" in m and str(error) in m for m in t.motivos_alerta)
+        # Un intento por minuto durante la pausa; max_intentos=2 no aplica a la configuración inválida.
+        assert 28 <= groq.llamadas <= 31
+        assert self.tipos("admin").count((T.LLM_NO_DISPONIBLE, False)) == 11  # la de configuración y una por factura
+
+    def test_una_factura_que_llega_a_mitad_de_la_pausa_cuenta_desde_su_llegada(self):
+        error = ClaveGroqInvalida("Groq respondió 401.")
+        primera = self.encolar()
+        trabajador = self.trabajador(GroqFalso(self.catalogo, error), PoliticaCola(max_minutos=30))
+        inicio = self.ahora
+        assert not trabajador.paso().atendida  # empieza la pausa
+        self.correr_hasta(trabajador, inicio + timedelta(minutes=20))
+        llega = self.ahora
+        tardia = self.encolar()
+        self.fijar_llegada(tardia, llega)  # llega a los 20 minutos de pausa
+
+        self.correr_hasta(trabajador, inicio + timedelta(minutes=30))
+        assert trabajador.paso().atendida  # a los 30 minutos sale la primera
+        assert self.estado(primera) is EstadoTransaccion.EN_ALERTA
+        assert self.estado(tardia) is EstadoTransaccion.EN_COLA_LLM
+        self.correr_hasta(trabajador, llega + timedelta(minutes=30) - timedelta(seconds=1))
+        assert self.estado(tardia) is EstadoTransaccion.EN_COLA_LLM
+        self.ahora = llega + timedelta(minutes=30)
+        assert trabajador.paso().atendida  # 30 minutos después de su llegada
+        t = self.repo.obtener(tardia)
+        assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
+        assert any("en pausa 30 minutos" in m for m in t.motivos_alerta)
+        assert t.duracion_cola_ms == 30 * 60 * 1000
+
+    def test_pausa_resuelta_a_los_10_minutos_todas_reciben_sugerencia_sin_gastar_su_limite(self):
+        ids = [self.encolar() for _ in range(3)]
+        error = ModeloGroqNoDisponible("Groq respondió 404: el modelo modelo-x no existe.", "modelo-x")
+        groq = GroqFalso(self.catalogo, *([error] * 10), LimiteGroq("429", espera=25 * 60), "4145")
+        trabajador = self.trabajador(groq, PoliticaCola(max_minutos=30))
+        inicio = self.ahora
+        self.correr_hasta(trabajador, inicio + timedelta(minutes=10))
+        assert self.cola.cabeza().pausa_desde is not None and self.cola.pendientes() == 3
+        assert trabajador.paso().espera == pytest.approx(25 * 60)  # a los 10 min Groq responde 429: fin de la pausa
+        assert self.cola.cabeza().pausa_desde is None
+        assert self.tipos("admin") == [(T.LLM_NO_DISPONIBLE, True)]  # la alerta del modelo quedó atendida
+        # La pausa no gastó nada: el límite de la cabeza desde su primer intento se corrió los 10 minutos de pausa
+        # (vence a los 40, no a los 30), así que espera los 25 minutos del 429; las de atrás no han empezado el suyo.
+        assert self.cola.cabeza().primer_intento_en == inicio + timedelta(minutes=10)
+        self.correr_hasta(trabajador, inicio + timedelta(minutes=36))
+        for id_ in ids:
+            assert self.repo.obtener(id_).detalle_lineas[0]["cuenta_ingreso"] == "4145"
+        assert self.cola.pendientes() == 0
 
     # --- errores inesperados ----------------------------------------------------------------------------------
 

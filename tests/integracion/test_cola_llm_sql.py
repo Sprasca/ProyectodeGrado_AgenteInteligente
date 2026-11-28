@@ -117,3 +117,13 @@ class TestColaLLMSQL(ContratoColaLLM):
         assert all(self.estado(i) is EstadoTransaccion.EN_ALERTA for i in ids)
         for i in ids:
             assert [e.tipo for e in self.repo.eventos(i)].count(TipoEvento.CLASIFICADA) == 1
+
+
+@pytest.fixture
+def fijar_llegada(bd_sembrada):
+    def fijar(id_, instante):
+        with bd_sembrada() as sesion, sesion.begin():
+            fila = sesion.get(ColaLLMModel, id_)
+            fila.encolada_en = fila.proximo_intento_en = instante
+
+    return fijar

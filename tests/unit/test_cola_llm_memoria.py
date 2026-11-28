@@ -72,3 +72,12 @@ def test_con_401_se_vuelve_a_leer_la_configuracion(monkeypatch):
 def test_sin_trabajador_configurado_no_se_inicia(monkeypatch):
     monkeypatch.setattr(get_settings(), "cola_llm_trabajador", False)
     assert cola_llm.iniciar_trabajador(get_settings()) is None
+
+
+@pytest.fixture
+def fijar_llegada(transacciones):
+    def fijar(id_, instante):
+        fila = transacciones.cola[id_]
+        fila.encolada_en = fila.proximo_intento_en = instante
+
+    return fijar
