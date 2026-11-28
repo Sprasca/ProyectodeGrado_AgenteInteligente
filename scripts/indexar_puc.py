@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     resumen = indexacion_por_defecto(get_settings())(forzar=args.forzar)
     print(
         f"Modelo {resumen.modelo}: {len(resumen.vectorizados)} fragmento(s) vectorizado(s)"
-        f"{' (' + ', '.join(resumen.vectorizados) + ')' if resumen.vectorizados else ''}; {resumen.al_dia} al día."
+        f"{' (' + ', '.join(resumen.vectorizados) + ')' if resumen.vectorizados else ''}; {resumen.al_dia} al día "
+        f"(sin cambios); {len(resumen.vectorizados) + resumen.al_dia} fragmento(s) en total."
     )
     return 0
 

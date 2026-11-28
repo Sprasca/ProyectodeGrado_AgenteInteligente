@@ -27,11 +27,12 @@ def indexar(
     resumen = repositorio.indexar(generador, cargar_textos_oficiales(settings.descripciones_puc), forzar=forzar)
     if resumen.vectorizados:
         log.info(
-            "Base de conocimiento: %d fragmento(s) vectorizado(s) con %s (%s); %d al día.",
+            "Base de conocimiento: %d fragmento(s) vectorizado(s) con %s (%s); %d al día; %d en total.",
             len(resumen.vectorizados),
             resumen.modelo,
             ", ".join(resumen.vectorizados),
             resumen.al_dia,
+            len(resumen.vectorizados) + resumen.al_dia,
         )
     return resumen
 

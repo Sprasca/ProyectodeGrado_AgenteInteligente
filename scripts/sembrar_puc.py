@@ -65,7 +65,11 @@ def main(argv: list[str] | None = None) -> ResumenSiembra:
         try:
             indexado = indexacion_por_defecto(get_settings())()
             vectorizados = len(indexado.vectorizados)
-            print(f"Base de conocimiento: {vectorizados} fragmento(s) vectorizado(s), {indexado.al_dia} al día.")
+            total = vectorizados + indexado.al_dia
+            print(
+                f"Base de conocimiento: {vectorizados} fragmento(s) vectorizado(s), {indexado.al_dia} al día; "
+                f"{total} en total."
+            )
         except (ErrorEmbeddings, RepositorioNoDisponibleError) as exc:
             print(f"Base de conocimiento sin actualizar: {exc} Ejecute scripts/indexar_puc.py cuando se pueda.")
     return resumen

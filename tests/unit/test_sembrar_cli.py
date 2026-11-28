@@ -91,7 +91,7 @@ def test_despues_de_sembrar_indexa_la_base_de_conocimiento(script, capsys):
     modulo, _ = script
     modulo.main([])
     assert modulo.indexaciones == [False]
-    assert "Base de conocimiento: 1 fragmento(s) vectorizado(s), 45 al día." in capsys.readouterr().out
+    assert "Base de conocimiento: 1 fragmento(s) vectorizado(s), 45 al día; 46 en total." in capsys.readouterr().out
 
 
 def test_sin_indexar_no_toca_la_base_de_conocimiento(script, capsys):
