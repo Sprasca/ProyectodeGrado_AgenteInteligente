@@ -66,6 +66,8 @@ ESPECIFICACIONES: dict[TipoNotificacion, Especificacion] = {
     TipoNotificacion.ERROR_RECEPCION: Especificacion(T, ((ADMIN, False),), False),
     # Un correo que no se pudo enviar no se avisa por correo (evita un ciclo): solo en la bandeja.
     TipoNotificacion.CORREO_NO_ENVIADO: Especificacion(T, ((ADMIN, False),), False, por_correo=False),
+    # La de clave inválida queda atendida sola cuando Groq vuelve a responder; el ADMIN también puede atenderlas.
+    TipoNotificacion.LLM_NO_DISPONIBLE: Especificacion(T, ((ADMIN, False),), False),
 }
 
 
@@ -123,6 +125,7 @@ TITULOS: dict[TipoNotificacion, str] = {
     TipoNotificacion.ARCHIVO_NO_RECIBIDO: "Alerta técnica: archivo no recibido",
     TipoNotificacion.DIRECTORIO_NO_DISPONIBLE: "Alerta técnica: directorio de entrada no disponible",
     TipoNotificacion.ERROR_RECEPCION: "Alerta técnica: error al recibir un archivo",
+    TipoNotificacion.LLM_NO_DISPONIBLE: "Alerta técnica: el LLM no está disponible",
     TipoNotificacion.CORREO_NO_ENVIADO: "Alerta técnica: correo no enviado",
 }
 

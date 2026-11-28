@@ -96,6 +96,7 @@ class TransaccionRegistrada:
     duracion_clasificacion_ms: int | None = None
     duracion_llm_ms: int | None = None
     duracion_embeddings_ms: int | None = None
+    duracion_cola_ms: int | None = None  # espera en la cola del LLM (None si no hizo cola)
 
 
 @dataclass(frozen=True)
@@ -351,6 +352,7 @@ def a_registro(t: TransaccionModel) -> TransaccionRegistrada:
         duracion_clasificacion_ms=t.duracion_clasificacion_ms,
         duracion_llm_ms=t.duracion_llm_ms,
         duracion_embeddings_ms=t.duracion_embeddings_ms,
+        duracion_cola_ms=t.duracion_cola_ms,
     )
 
 

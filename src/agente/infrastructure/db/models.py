@@ -6,11 +6,13 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     LargeBinary,
     Numeric,
@@ -127,6 +129,9 @@ class TransaccionModel(Base):
     duracion_clasificacion_ms: Mapped[int | None] = mapped_column(nullable=True)
     duracion_llm_ms: Mapped[int | None] = mapped_column(nullable=True)
     duracion_embeddings_ms: Mapped[int | None] = mapped_column(nullable=True)
+    # Espera en la cola del LLM, desde la recepción hasta el intento que la clasificó (None si no hizo cola).
+    # duracion_clasificacion_ms es solo el procesamiento de ese intento.
+    duracion_cola_ms: Mapped[int | None] = mapped_column(nullable=True)
 
     partidas: Mapped[list["PartidaModel"]] = relationship(back_populates="transaccion", cascade="all, delete-orphan")
 
@@ -142,6 +147,34 @@ class PartidaModel(Base):
     descripcion: Mapped[str] = mapped_column(String(200), default="")
 
     transaccion: Mapped[TransaccionModel] = relationship(back_populates="partidas")
+
+
+class ColaLLMModel(Base):
+    """
+    Cola del LLM (RF03): una fila por transacción EN_COLA_LLM, en orden de llegada (encolada_en). Un solo
+    trabajador la atiende (candado consultivo de transacción y FOR UPDATE SKIP LOCKED sobre la fila); la fila se
+    borra en la misma transacción que deja la factura clasificada. Sobrevive a un reinicio del proceso.
+    """
+
+    __tablename__ = "cola_llm"
+    __table_args__ = (UniqueConstraint("orden", name="uq_cola_llm_orden"),)
+
+    transaccion_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("transaccion.id", ondelete="CASCADE", name="fk_cola_llm_transaccion"), primary_key=True
+    )
+    # Orden de llegada estricto (dos facturas pueden llegar en el mismo instante): lo da la base al encolar.
+    orden: Mapped[int] = mapped_column(BigInteger, Identity())
+    encolada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Primer intento con el LLM (None mientras espera su turno): desde aquí corre COLA_LLM_MAX_MINUTOS.
+    primer_intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Pausa por clave inválida o modelo inexistente: desde el inicio de la pausa o desde su llegada, lo que sea más
+    # reciente. Con pausa, el límite corre desde aquí para toda la cola a la vez (None: la cola no está en pausa).
+    pausa_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Fallos que cuentan para COLA_LLM_MAX_INTENTOS (429 y fallas transitorias; el 401 no cuenta).
+    intentos: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # No se intenta antes de esta hora (espera de Groq, espera creciente o pausa por clave inválida).
+    proximo_intento_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ultimo_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class UsuarioModel(Base):
@@ -324,7 +357,7 @@ class HorarioJornadaModel(Base):
 _TIPOS_NOTIFICACION = (
     "tipo IN ('TRANSACCION_EN_ALERTA', 'CONSOLIDACION_BLOQUEADA', 'REPORTE_DISPONIBLE', 'FACTURA_DUPLICADA', "
     "'DESCUADRE', 'EXPORTACION_FALLIDA', 'JORNADA_SIN_CIERRE', 'ARCHIVO_NO_RECIBIDO', 'DIRECTORIO_NO_DISPONIBLE', "
-    "'ERROR_RECEPCION', 'CORREO_NO_ENVIADO')"
+    "'ERROR_RECEPCION', 'CORREO_NO_ENVIADO', 'LLM_NO_DISPONIBLE')"
 )
 
 
