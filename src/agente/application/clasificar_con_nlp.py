@@ -1,15 +1,15 @@
 """Clasificación híbrida (RF03): reglas primero; base de conocimiento del PUC (RAG) y LLM para lo que no reconocen."""
 
 import time
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
 from ..config import get_settings
 from ..domain.clasificador import clasificar, emparejar_linea
-from ..domain.conocimiento import FragmentoRecuperado, cuentas_de_ingreso
+from ..domain.conocimiento import FragmentoRecuperado, TextoOficial, cuentas_de_ingreso, texto_para_llm
 from ..domain.enums import EstadoLinea
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
@@ -65,6 +65,8 @@ class ContextoNLP:
 
     - generador y base: la base de conocimiento del PUC (embeddings y búsqueda por similitud);
     - sugeridor: el LLM (una llamada por factura con todas sus líneas SIN_REGLA);
+    - oficiales: el texto oficial de cada cuenta (data/puc/descripciones_puc.csv); al LLM se le envía solo el
+      código, el nombre oficial y la descripción (texto_para_llm);
     - k: cuentas recuperadas por línea; tope: máximo de la confianza de una línea decidida por el LLM;
     - aprobacion_automatica (LLM_APROBACION_AUTOMATICA): False (por defecto), toda sugerencia del LLM queda
       pendiente de validación del contador; True, puede aprobarse sola si la cuenta elegida tiene al menos
@@ -78,6 +80,7 @@ class ContextoNLP:
     similitud_minima: float = 0.45
     tope: Decimal = Decimal("0.90")
     aprobacion_automatica: bool = False
+    oficiales: Mapping[str, TextoOficial] = field(default_factory=dict)
 
 
 MOTIVO_VALIDACION = "sugerencia del agente pendiente de validación del contador"
@@ -93,8 +96,8 @@ def contexto_por_defecto() -> ContextoNLP:
 
     settings = get_settings()
     generador = generador_por_defecto()
+    oficiales = cargar_textos_oficiales(settings.descripciones_puc)
     if settings.fuente_catalogo == "csv":
-        oficiales = cargar_textos_oficiales(settings.descripciones_puc)
         base: BaseConocimiento = BaseConocimientoMemoria(catalogo_por_defecto(), oficiales, generador)
     else:
         base = RepositorioConocimientoSQL(fabrica_compartida(), generador.modelo)
@@ -106,6 +109,7 @@ def contexto_por_defecto() -> ContextoNLP:
         similitud_minima=settings.similitud_minima,
         tope=settings.tope_confianza_llm,
         aprobacion_automatica=settings.llm_aprobacion_automatica,
+        oficiales=oficiales,
     )
 
 
@@ -185,13 +189,11 @@ def decidir_lineas_sin_regla(
             motivo = "La base de conocimiento del PUC no tiene cuentas de ingreso indexadas (scripts/indexar_puc.py)."
             decisiones[linea.id] = sin_cuenta(motivo, evidencias[linea.id])
             continue
-        consultas.append(
-            ConsultaLinea(
-                linea.id,
-                linea.descripcion,
-                tuple(Candidata(f.codigo, f.texto, f.similitud) for f in recuperados[linea.id]),
-            )
+        candidatas = tuple(
+            Candidata(f.codigo, texto_para_llm(f.codigo, catalogo, contexto.oficiales.get(f.codigo)), f.similitud)
+            for f in recuperados[linea.id]
         )
+        consultas.append(ConsultaLinea(linea.id, linea.descripcion, candidatas))
     if not consultas:
         return decisiones
     inicio = time.perf_counter()

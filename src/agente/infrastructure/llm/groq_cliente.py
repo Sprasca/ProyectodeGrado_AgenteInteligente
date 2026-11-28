@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ...config import get_settings
 
-LONGITUD_MAXIMA_FRAGMENTO = 700  # caracteres del texto de cada cuenta en el prompt
+LONGITUD_MAXIMA_FRAGMENTO = 700  # caracteres del texto de cada cuenta en el prompt (código, nombre y descripción)
 
 
 class ErrorGroq(Exception):

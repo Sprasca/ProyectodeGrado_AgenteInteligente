@@ -39,11 +39,28 @@ class LLMFalso:
 
 @pytest.fixture
 def contexto(catalogo):
-    def crear(llm, *, similitud_minima=0.0, falla_embeddings=False, tope=Decimal("0.90"), k=3, automatica=False):
+    def crear(
+        llm,
+        *,
+        similitud_minima=0.0,
+        falla_embeddings=False,
+        tope=Decimal("0.90"),
+        k=3,
+        automatica=False,
+        oficiales=None,
+    ):
+        oficiales = OFICIALES if oficiales is None else oficiales
         generador = EmbeddingsFalsos(falla=falla_embeddings)
-        base = BaseConocimientoMemoria(catalogo, OFICIALES, EmbeddingsFalsos())
+        base = BaseConocimientoMemoria(catalogo, oficiales, EmbeddingsFalsos())
         return modulo.ContextoNLP(
-            generador, base, llm, k=k, similitud_minima=similitud_minima, tope=tope, aprobacion_automatica=automatica
+            generador,
+            base,
+            llm,
+            k=k,
+            similitud_minima=similitud_minima,
+            tope=tope,
+            aprobacion_automatica=automatica,
+            oficiales=oficiales,
         )
 
     return crear
@@ -208,3 +225,25 @@ def test_los_tokens_del_mensaje_quedan_en_la_evidencia(catalogo, contexto):
 
     r = _clasificar(catalogo, contexto(ConTokens({"1": {"cuenta": "4145", "confianza": 0.9}})), (SIN_REGLA,))
     assert r.lineas[0].evidencia["tokens_prompt"] == 640
+
+
+def test_al_llm_solo_va_codigo_nombre_y_descripcion_y_la_evidencia_guarda_el_fragmento(catalogo, contexto):
+    oficial = TextoOficial(
+        "4145",
+        "TRANSPORTE, ALMACENAMIENTO Y COMUNICACIONES",
+        "Servicio de transporte de vehículos.",
+        "a. Por la cancelación de saldos al cierre del ejercicio.",
+        "a Por el valor de los ingresos por transporte.",
+    )
+    llm = LLMFalso({"1": {"cuenta": "4145", "confianza": 0.9}})
+    r = _clasificar(catalogo, contexto(llm, k=9, oficiales={"4145": oficial}), (SIN_REGLA,))
+    ((consulta,),) = llm.consultas
+    (candidata,) = [c for c in consulta.candidatas if c.codigo == "4145"]
+    assert candidata.texto == (
+        "Cuenta 4145: TRANSPORTE, ALMACENAMIENTO Y COMUNICACIONES. Descripción: Servicio de transporte de vehículos."
+    )
+    otra = next(c for c in consulta.candidatas if c.codigo != "4145")  # sin texto oficial: solo el nombre
+    assert otra.texto == f"Cuenta {otra.codigo}: {catalogo.obtener(otra.codigo).nombre}."
+    (fragmento,) = [f for f in r.lineas[0].evidencia["fragmentos"] if f["cuenta"] == "4145"]
+    assert "Dinámica, créditos: a Por el valor de los ingresos por transporte." in fragmento["texto"]
+    assert "Regla " in fragmento["texto"] or "Dinámica" in fragmento["texto"]

@@ -94,6 +94,20 @@ def texto_fragmento(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | 
     return "\n".join(partes)
 
 
+def texto_para_llm(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | None) -> str:
+    """
+    Lo que recibe el LLM de cada cuenta recuperada: código, nombre oficial (o el del catálogo si no hay texto
+    oficial) y descripción. Sin la dinámica ni las reglas, para gastar menos tokens; el fragmento completo
+    queda en la evidencia.
+    """
+    cuenta = catalogo.obtener(codigo)
+    texto = f"Cuenta {codigo}: {oficial.nombre_oficial if oficial and oficial.nombre_oficial else cuenta.nombre}."
+    if oficial and oficial.descripcion:
+        de_la_cuenta = f" (de la cuenta {oficial.descripcion_de_la_cuenta})" if oficial.descripcion_de_la_cuenta else ""
+        texto += f" Descripción{de_la_cuenta}: {oficial.descripcion}"
+    return texto
+
+
 def fragmentos(catalogo: CatalogoPUC, oficiales: dict[str, TextoOficial]) -> list[FragmentoPUC]:
     """Uno por cuenta del catálogo, en orden de código."""
     return [
