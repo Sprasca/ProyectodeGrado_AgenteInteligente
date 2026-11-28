@@ -12,6 +12,7 @@ from agente.domain.conocimiento import (
     cuentas_de_ingreso,
     fragmentos,
     huella,
+    items_vigentes,
     similitud_coseno,
     texto_fragmento,
 )
@@ -37,9 +38,31 @@ def test_el_fragmento_lleva_el_texto_oficial_y_las_reglas_activas(catalogo):
     assert f"Descripción: {OFICIAL_4135.descripcion}" in lineas
     assert "Dinámica, créditos: a. Por el valor de los ingresos por venta; b. Otro ítem" in lineas
     assert "Dinámica, débitos: a. Por la cancelación de saldos al cierre del ejercicio." in lineas
-    assert "Dinámica: b Por el valor de los ajustes por inflación." in lineas
+    assert not any(linea.startswith("Dinámica:") for linea in lineas)  # solo tenía el ajuste por inflación
     (regla,) = [r for r in catalogo.reglas if r.cuenta_ingreso == "4135"]
     assert any(linea.startswith(f"Regla {regla.codigo}: {regla.descripcion}. Palabras clave: ") for linea in lineas)
+
+
+def test_la_dinamica_indexada_excluye_los_ajustes_por_inflacion():
+    # Derogados por el artículo 7 del Decreto 1536 de 2007; un ítem puede seguir en la línea siguiente.
+    texto = "\n".join(
+        [
+            "a Por el valor de los ingresos.",
+            "b) Por el valor de los ajustes por inflación,",
+            "cuando sea aplicable.",
+            "c. Por el valor de los ajustes por menor valor",
+            "d Por el valor del ajuste por inflación.",
+            "G Por el valor de los ajustes por Inflacion",
+        ]
+    )
+    vigentes = items_vigentes(texto)
+    assert vigentes == ["a Por el valor de los ingresos.", "c. Por el valor de los ajustes por menor valor"]
+
+
+def test_el_csv_conserva_los_ajustes_por_inflacion_pero_el_fragmento_no(catalogo):
+    oficiales = cargar_textos_oficiales(RAIZ / "data" / "puc" / "descripciones_puc.csv")
+    assert "ajustes por inflación" in oficiales["4135"].dinamica_sin_columna
+    assert "inflación" not in texto_fragmento("4135", catalogo, oficiales["4135"]).split("Dinámica", 1)[1]
 
 
 def test_sin_texto_oficial_solo_el_catalogo_y_las_reglas(catalogo):

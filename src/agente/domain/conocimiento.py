@@ -5,6 +5,10 @@ descripción y la dinámica del Decreto 2650 (data/puc/descripciones_puc.csv, ex
 más el nombre en el catálogo y las descripciones y palabras clave de las reglas activas de esa cuenta (lo que
 mantiene el contador). Nada se redacta. Si una cuenta no tiene texto oficial, el fragmento lleva lo demás.
 
+De la dinámica se excluyen los ítems sobre ajustes por inflación: el artículo 7 del Decreto 1536 de 2007 derogó
+la reexpresión de cifras por ajustes integrales por inflación (nota de vigencia en el CSV). El CSV conserva el
+texto completo; solo cambia lo que se indexa.
+
 La huella (SHA-256 del texto y del modelo de embeddings) dice si el vector está al día: si cambia la cuenta,
 su texto oficial, una de sus reglas o el modelo, el fragmento se vuelve a vectorizar.
 """
@@ -12,6 +16,7 @@ su texto oficial, una de sus reglas o el modelo, el fragmento se vuelve a vector
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -46,8 +51,27 @@ class FragmentoRecuperado:
     similitud: float
 
 
+# Un ítem de la dinámica empieza con su letra: "a ", "b.", "b)", "a.)", "G ". Las demás líneas lo continúan.
+_INICIO_ITEM = re.compile(r"^[A-Za-z](?:\.\)|[.)])?\s")
+_AJUSTE_POR_INFLACION = re.compile(r"\bajustes?\s+por\s+inflaci[oó]n\b", re.IGNORECASE)
+
+
+def items_vigentes(texto: str) -> list[str]:
+    """Los ítems de una dinámica, sin los de ajustes por inflación (derogados por el Decreto 1536 de 2007)."""
+    items: list[list[str]] = []
+    for linea in (linea.strip() for linea in texto.splitlines()):
+        if not linea:
+            continue
+        if _INICIO_ITEM.match(linea) or not items:
+            items.append([linea])
+        else:
+            items[-1].append(linea)
+    unidos = (" ".join(partes) for partes in items)
+    return [item for item in unidos if not _AJUSTE_POR_INFLACION.search(item)]
+
+
 def _items(texto: str) -> str:
-    return "; ".join(item.strip() for item in texto.splitlines() if item.strip())
+    return "; ".join(items_vigentes(texto))
 
 
 def texto_fragmento(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | None) -> str:
@@ -58,12 +82,12 @@ def texto_fragmento(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | 
     if oficial and oficial.descripcion:
         de_la_cuenta = f" (de la cuenta {oficial.descripcion_de_la_cuenta})" if oficial.descripcion_de_la_cuenta else ""
         partes.append(f"Descripción{de_la_cuenta}: {oficial.descripcion}")
-    if oficial and oficial.dinamica_creditos:
-        partes.append(f"Dinámica, créditos: {_items(oficial.dinamica_creditos)}")
-    if oficial and oficial.dinamica_debitos:
-        partes.append(f"Dinámica, débitos: {_items(oficial.dinamica_debitos)}")
-    if oficial and oficial.dinamica_sin_columna:
-        partes.append(f"Dinámica: {_items(oficial.dinamica_sin_columna)}")
+    if oficial and (items := _items(oficial.dinamica_creditos)):
+        partes.append(f"Dinámica, créditos: {items}")
+    if oficial and (items := _items(oficial.dinamica_debitos)):
+        partes.append(f"Dinámica, débitos: {items}")
+    if oficial and (items := _items(oficial.dinamica_sin_columna)):
+        partes.append(f"Dinámica: {items}")
     for regla in sorted((r for r in catalogo.reglas if r.cuenta_ingreso == codigo), key=lambda r: r.codigo):
         descripcion = f"{regla.descripcion}. " if regla.descripcion else ""
         partes.append(f"Regla {regla.codigo}: {descripcion}Palabras clave: {', '.join(regla.palabras_clave)}.")
