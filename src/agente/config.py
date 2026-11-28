@@ -36,6 +36,15 @@ def _fraccion(valor: str, nombre: str) -> float:
     return numero
 
 
+def _booleano(valor: str, nombre: str) -> bool:
+    normalizado = valor.strip().lower()
+    if normalizado in ("true", "1", "si", "sí", "yes"):
+        return True
+    if normalizado in ("false", "0", "no"):
+        return False
+    raise ValueError(f"{nombre} debe ser true o false, no {valor!r}.")
+
+
 class Settings:
     def __init__(self) -> None:
         valores_env: dict[str, str] = {}
@@ -98,10 +107,15 @@ class Settings:
         self.descripciones_puc = Path(
             obtener("DESCRIPCIONES_PUC", str(self.directorio_puc / "descripciones_puc.csv"))
         )
-        # Cuentas recuperadas por línea, similitud mínima de la cuenta que elige el LLM (compuerta) y tope de la
-        # confianza de una línea decidida por el LLM: min(confianza de Groq, tope).
-        # Calibrados con scripts/medir_clasificacion.py (ver README): RAG_K=10 cubre las 9 cuentas de ingreso del
-        # catálogo actual; SIMILITUD_MINIMA=0.45 es conservadora (la similitud aún no separa bien). Recalibrar.
+        # Cuentas recuperadas por línea y tope de la confianza de una línea decidida por el LLM:
+        # min(confianza de Groq, tope). RAG_K=10 cubre las 9 cuentas de ingreso del catálogo actual (ver README).
+        # LLM_APROBACION_AUTOMATICA=false (por defecto): toda sugerencia del LLM queda EN_ALERTA para que la
+        # valide el contador. Solo con true puede aprobarse sola, y entonces la cuenta elegida debe tener al menos
+        # SIMILITUD_MINIMA de similitud (compuerta). Habilitarla solo cuando, medido con facturas reales, el LLM
+        # coincida con el contador en el 80 % (prueba de aceptación de la Fase 8): hoy la similitud no discrimina.
+        self.llm_aprobacion_automatica = _booleano(
+            obtener("LLM_APROBACION_AUTOMATICA", "false"), "LLM_APROBACION_AUTOMATICA"
+        )
         self.rag_k = _entero_positivo(obtener("RAG_K", "10"), "RAG_K")
         self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.45"), "SIMILITUD_MINIMA")
         self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))

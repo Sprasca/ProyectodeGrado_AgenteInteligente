@@ -94,7 +94,8 @@ def clasificar(
     Aplica las reglas del catálogo (data/puc) y construye el asiento de partida doble.
 
     decisiones: para las líneas SIN_REGLA, lo que decidió la clasificación inteligente (RAG + LLM), por id de
-    línea. Una decisión con cuenta clasifica la línea (CLASIFICADA_LLM) con su confianza; sin cuenta, la línea
+    línea. Una decisión con cuenta clasifica la línea (CLASIFICADA_LLM) con su confianza; si además trae motivo,
+    el motivo deja la factura EN_ALERTA (sugerencia pendiente de validación del contador). Sin cuenta, la línea
     sigue SIN_REGLA con el motivo. La confianza de la factura es el promedio de las confianzas de sus líneas
     (con solo reglas, la proporción de líneas clasificadas).
 
@@ -162,6 +163,8 @@ def clasificar(
             continue
         cuenta = clasificacion.cuenta_ingreso
         assert cuenta is not None
+        if decision is not None and decision.motivo:
+            motivos.append(f"Línea {linea.id}: {decision.motivo} (cuenta {cuenta} para «{linea.descripcion}»).")
         if clasificacion.regla is not None and clasificacion.regla not in reglas_aplicadas:
             reglas_aplicadas.append(clasificacion.regla)
         ingresos_por_cuenta[cuenta] = ingresos_por_cuenta.get(cuenta, Decimal("0")) + linea.valor_linea

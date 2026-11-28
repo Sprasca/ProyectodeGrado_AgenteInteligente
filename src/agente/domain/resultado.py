@@ -29,6 +29,8 @@ class DecisionLinea:
     """
     Lo que se decidió fuera de las reglas para una línea SIN_REGLA (RAG + LLM). cuenta None: no se clasificó,
     y motivo dice por qué (falla del LLM o de los embeddings, cuenta fuera de las recuperadas, similitud baja).
+    Con cuenta y motivo: la línea lleva la cuenta sugerida, pero el motivo deja la factura EN_ALERTA (la
+    sugerencia espera la validación del contador).
     """
 
     cuenta: str | None

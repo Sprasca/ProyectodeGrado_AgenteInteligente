@@ -65,8 +65,10 @@ class ContextoNLP:
 
     - generador y base: la base de conocimiento del PUC (embeddings y búsqueda por similitud);
     - sugeridor: el LLM (una llamada por factura con todas sus líneas SIN_REGLA);
-    - k: cuentas recuperadas por línea; similitud_minima: compuerta de la cuenta elegida; tope: máximo de la
-      confianza de una línea decidida por el LLM.
+    - k: cuentas recuperadas por línea; tope: máximo de la confianza de una línea decidida por el LLM;
+    - aprobacion_automatica (LLM_APROBACION_AUTOMATICA): False (por defecto), toda sugerencia del LLM queda
+      pendiente de validación del contador; True, puede aprobarse sola si la cuenta elegida tiene al menos
+      similitud_minima (compuerta).
     """
 
     generador: GeneradorEmbeddings
@@ -75,6 +77,10 @@ class ContextoNLP:
     k: int = 10
     similitud_minima: float = 0.45
     tope: Decimal = Decimal("0.90")
+    aprobacion_automatica: bool = False
+
+
+MOTIVO_VALIDACION = "sugerencia del agente pendiente de validación del contador"
 
 
 @lru_cache
@@ -99,6 +105,7 @@ def contexto_por_defecto() -> ContextoNLP:
         k=settings.rag_k,
         similitud_minima=settings.similitud_minima,
         tope=settings.tope_confianza_llm,
+        aprobacion_automatica=settings.llm_aprobacion_automatica,
     )
 
 
@@ -125,8 +132,10 @@ def decidir_lineas_sin_regla(
     RAG + LLM para las líneas que ninguna regla reconoce (las AMBIGUA quedan para el contador):
     1. vectoriza sus descripciones (un lote) y recupera las k cuentas de ingreso más parecidas (pgvector);
     2. una sola llamada al LLM, que elige entre las recuperadas de cada línea;
-    3. una cuenta fuera de las recuperadas se descarta; si su similitud es menor que similitud_minima, también;
-    4. la confianza de la línea es min(confianza del LLM, tope).
+    3. una cuenta fuera de las recuperadas se descarta; la similitud de la elegida queda en la evidencia;
+    4. la confianza de la línea es min(confianza del LLM, tope);
+    5. sin aprobación automática (por defecto), la sugerencia queda pendiente de validación del contador (la
+       factura va EN_ALERTA); con ella, una similitud menor que similitud_minima descarta la cuenta.
     Si fallan los embeddings o el LLM, la línea no se clasifica y el motivo lo dice. Nunca lanza.
     """
     sin_regla = [
@@ -137,9 +146,11 @@ def decidir_lineas_sin_regla(
     comun = {
         "modelo_embeddings": contexto.generador.modelo,
         "k": contexto.k,
-        "similitud_minima": contexto.similitud_minima,
         "tope_confianza": str(contexto.tope),
+        "aprobacion_automatica": contexto.aprobacion_automatica,
     }
+    if contexto.aprobacion_automatica:
+        comun["similitud_minima"] = contexto.similitud_minima
 
     def sin_cuenta(motivo: str, evidencia: dict) -> DecisionLinea:
         return DecisionLinea(None, Decimal("0"), evidencia | {"resultado": "no clasificada", "motivo": motivo}, motivo)
@@ -203,6 +214,11 @@ def decidir_lineas_sin_regla(
             continue
         similitud = similitudes[sugerencia.cuenta]
         evidencia["similitud_cuenta_elegida"] = similitud
+        confianza = min(Decimal(str(sugerencia.confianza)), contexto.tope).quantize(Decimal("0.001"))
+        if not contexto.aprobacion_automatica:
+            evidencia |= {"resultado": "sugerida", "confianza_linea": str(confianza), "motivo": MOTIVO_VALIDACION}
+            decisiones[consulta.id_linea] = DecisionLinea(sugerencia.cuenta, confianza, evidencia, MOTIVO_VALIDACION)
+            continue
         if similitud < contexto.similitud_minima:
             motivo = (
                 f"El LLM propuso la cuenta {sugerencia.cuenta} con similitud {similitud:.4f}, por debajo de "
@@ -210,7 +226,6 @@ def decidir_lineas_sin_regla(
             )
             decisiones[consulta.id_linea] = sin_cuenta(motivo, evidencia)
             continue
-        confianza = min(Decimal(str(sugerencia.confianza)), contexto.tope).quantize(Decimal("0.001"))
         evidencia |= {"resultado": "clasificada", "confianza_linea": str(confianza)}
         decisiones[consulta.id_linea] = DecisionLinea(sugerencia.cuenta, confianza, evidencia)
     return decisiones
