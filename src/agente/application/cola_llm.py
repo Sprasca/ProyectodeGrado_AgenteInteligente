@@ -86,12 +86,17 @@ def _clasificar_con_llm(item: ItemCola) -> ResultadoClasificacion:
     return clasificar_documento(item.contenido, item.tipo, usar_nlp=True, relanzar_llm=True)
 
 
-def sin_sugerencia(item: ItemCola, ahora: datetime, motivo: str) -> Terminar:
-    """Sale de la cola EN_ALERTA, sin sugerencia, con el motivo; aviso técnico al ADMIN."""
+def sin_sugerencia(item: ItemCola, ahora: datetime, motivo: str, por_pausa: bool = False) -> Terminar:
+    """
+    Sale de la cola EN_ALERTA, sin sugerencia, con el motivo. Aviso técnico al ADMIN: uno por factura si salió
+    por sus propios límites; si salió por la pausa, suma en la notificación de la pausa (una sola por causa).
+    """
     resultado = clasificar_sin_sugerencia(leer_documento(item.contenido, item.tipo), catalogo_por_defecto(), motivo)
     resultado = replace(resultado, tiempos=replace(resultado.tiempos, cola_ms=ms_en_cola(item, ahora)))
-    aviso = causa_llm_sin_sugerencia(item.transaccion_id, item.numero_factura, motivo, None)
     log.error("La factura %s salió de la cola del LLM sin sugerencia: %s", item.numero_factura, motivo)
+    if por_pausa:
+        return Terminar(resultado, por_pausa=True)
+    aviso = causa_llm_sin_sugerencia(item.transaccion_id, item.numero_factura, motivo, None)
     return Terminar(resultado, (aviso,))
 
 
@@ -110,7 +115,8 @@ def atender_item(
 ) -> Desenlace:
     """Un intento con la cabeza de la cola. Nunca lanza un ErrorGroq: lo convierte en el desenlace."""
     if vencida(item, ahora, politica):
-        return sin_sugerencia(item, ahora, motivo_de_vencimiento(item, politica))
+        por_pausa = item.pausa_desde is not None  # suma en la notificación de la pausa, no crea una por factura
+        return sin_sugerencia(item, ahora, motivo_de_vencimiento(item, politica), por_pausa=por_pausa)
     try:
         resultado = clasificar(item)
     except ConfiguracionGroqInvalida as exc:

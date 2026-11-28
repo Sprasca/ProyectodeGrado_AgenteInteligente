@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -389,15 +390,27 @@ def causa_jornada_sin_cierre(jornada: date, mensaje: str, datos: dict[str, Any])
 CLAVE_LLM_CLAVE_INVALIDA = "llm:clave-invalida"
 
 
-def causa_llm_clave_invalida(error: str, numero_factura: str) -> Causa:
-    """401 de Groq: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta."""
+def _sin_sugerencia_por_pausa(cuantas: int) -> str:
+    if not cuantas:
+        return ""
+    facturas = "1 factura salió" if cuantas == 1 else f"{cuantas} facturas salieron"
+    return f" Hasta ahora {facturas} de la cola sin sugerencia por esta pausa."
+
+
+def causa_llm_clave_invalida(error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+    """
+    401 de Groq: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta, con el
+    conteo de las facturas que salieron sin sugerencia por la pausa (no una notificación por factura).
+    """
     mensaje = (
         f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
         f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
         "el siguiente intento la vuelve a leer, sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas "
         "en cola pasan juntas a alerta sin sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
+        f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
     )
-    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, {"error": error})
+    datos = {"error": error, "numero_factura": numero_factura, "facturas_sin_sugerencia": sin_sugerencia}
+    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, datos)
 
 
 CLAVE_LLM_MODELO_NO_DISPONIBLE = "llm:modelo-no-disponible"
@@ -405,17 +418,36 @@ CLAVE_LLM_MODELO_NO_DISPONIBLE = "llm:modelo-no-disponible"
 CLAVES_LLM_CONFIGURACION = (CLAVE_LLM_CLAVE_INVALIDA, CLAVE_LLM_MODELO_NO_DISPONIBLE)
 
 
-def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str) -> Causa:
-    """404 model_not_found: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta."""
+def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+    """404 model_not_found: como la clave inválida (una sola abierta, con el conteo de las que salieron)."""
     mensaje = (
         f"ALERTA TÉCNICA: el modelo de Groq configurado ({modelo}, GROQ_MODELO) no está disponible: {error} La cola "
         f"del LLM está en pausa y se vuelve a probar cada minuto (primera factura en espera: {numero_factura}). "
         "Corrija GROQ_MODELO en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
         "sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas en cola pasan juntas a alerta sin "
         "sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
+        f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
     )
-    datos = {"error": error, "modelo": modelo}
+    datos = {
+        "error": error,
+        "modelo": modelo,
+        "numero_factura": numero_factura,
+        "facturas_sin_sugerencia": sin_sugerencia,
+    }
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_MODELO_NO_DISPONIBLE, mensaje, datos)
+
+
+def sin_sugerencia_de_la_pausa(datos: Mapping[str, Any]) -> int:
+    """Cuántas facturas salieron sin sugerencia por la pausa, según los datos de su notificación abierta."""
+    return int(datos.get("facturas_sin_sugerencia") or 0)
+
+
+def causa_llm_configuracion(clave: str, datos: Mapping[str, Any], sin_sugerencia: int) -> Causa:
+    """La notificación abierta de la pausa (por su clave y sus datos), con otro conteo de facturas sin sugerencia."""
+    error, numero = str(datos.get("error", "")), str(datos.get("numero_factura", ""))
+    if clave == CLAVE_LLM_MODELO_NO_DISPONIBLE:
+        return causa_llm_modelo_no_disponible(str(datos.get("modelo", "")), error, numero, sin_sugerencia)
+    return causa_llm_clave_invalida(error, numero, sin_sugerencia)
 
 
 def resolucion_llm_disponible() -> str:
@@ -425,7 +457,10 @@ def resolucion_llm_disponible() -> str:
 def causa_llm_sin_sugerencia(
     transaccion_id: uuid.UUID, numero_factura: str, motivo: str, fecha_jornada: date | None
 ) -> Causa:
-    """Una factura salió de la cola sin la sugerencia del LLM (tiempo o intentos agotados)."""
+    """
+    Una factura salió de la cola sin la sugerencia del LLM por sus propios límites (tiempo desde su primer intento
+    o intentos agotados). Las que salen por una pausa de configuración no la crean: cuentan en la de la pausa.
+    """
     mensaje = (
         f"ALERTA TÉCNICA: la factura {numero_factura} salió de la cola del LLM sin sugerencia y quedó en alerta. "
         f"{motivo}"

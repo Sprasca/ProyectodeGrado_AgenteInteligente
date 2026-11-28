@@ -18,11 +18,19 @@ Límite de COLA_LLM_MAX_MINUTOS, según la clase de espera:
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from .enums import TipoDocumento
-from .notificaciones import Causa
+from .notificaciones import (
+    CLAVES_LLM_CONFIGURACION,
+    Causa,
+    causa_llm_configuracion,
+    causa_llm_sin_sugerencia,
+    sin_sugerencia_de_la_pausa,
+)
 from .resultado import ResultadoClasificacion
 
 ESPERA_BASE_S = 2.0  # espera creciente sin indicación de Groq: 2, 4, 8... segundos
@@ -68,6 +76,7 @@ class Terminar:
     resultado: ResultadoClasificacion
     avisos: tuple[Causa, ...] = ()  # notificaciones técnicas para el ADMIN
     groq_respondio: bool = False  # Groq respondió: termina la pausa y su alerta queda atendida
+    por_pausa: bool = False  # salió sin sugerencia por la pausa: suma en la notificación de la pausa
 
 
 @dataclass(frozen=True)
@@ -136,3 +145,24 @@ def motivo_de_vencimiento(item: ItemCola, politica: PoliticaCola) -> str:
 
 def motivo_por_intentos(intentos: int, error: str) -> str:
     return f"No se obtuvo la sugerencia del LLM tras {intentos} intentos fallidos. Último error: {error}"
+
+
+# --- la notificación de la pausa: una sola por causa, con el conteo de las que salieron sin sugerencia ---------
+
+Abierta = tuple[str, Mapping[str, Any]] | None  # (clave, datos) de la notificación abierta de la pausa
+
+
+def con_conteo_de_la_pausa(aviso: Causa, abierta: Abierta) -> Causa:
+    """El reintento de cada minuto actualiza la notificación de la pausa sin borrar su conteo."""
+    if aviso.clave not in CLAVES_LLM_CONFIGURACION or abierta is None:
+        return aviso
+    return causa_llm_configuracion(aviso.clave, aviso.datos, sin_sugerencia_de_la_pausa(abierta[1]))
+
+
+def aviso_de_salida_por_pausa(abierta: Abierta, item: ItemCola) -> Causa:
+    """Una factura más salió sin sugerencia por la pausa: suma 1 al conteo de la notificación de la pausa."""
+    if abierta is None:  # ya no está abierta (p. ej., el ADMIN la atendió a mano): una notificación por factura
+        motivo = f"La cola del LLM estuvo en pausa por la configuración de Groq. {item.ultimo_error or ''}".strip()
+        return causa_llm_sin_sugerencia(item.transaccion_id, item.numero_factura, motivo, None)
+    clave, datos = abierta
+    return causa_llm_configuracion(clave, datos, sin_sugerencia_de_la_pausa(datos) + 1)

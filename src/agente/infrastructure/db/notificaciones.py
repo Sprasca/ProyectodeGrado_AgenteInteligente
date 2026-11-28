@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -128,6 +128,23 @@ def atender_en_sesion(
         .values(atendida_en=ahora or datetime.now(UTC), resolucion=resolucion)
     )
     return resultado.rowcount
+
+
+def abierta_en_sesion(
+    sesion: Session, tipo: TipoNotificacion, claves: Iterable[str]
+) -> tuple[str, dict[str, Any]] | None:
+    """(clave, datos) de la notificación abierta más reciente de ese tipo con alguna de esas claves; None si no hay."""
+    fila = sesion.execute(
+        select(NotificacionModel.clave, NotificacionModel.datos)
+        .where(
+            NotificacionModel.tipo == tipo.value,
+            NotificacionModel.clave.in_(list(claves)),
+            NotificacionModel.atendida_en.is_(None),
+        )
+        .order_by(NotificacionModel.actualizada_en.desc(), NotificacionModel.id.desc())
+        .limit(1)
+    ).first()
+    return None if fila is None else (fila.clave, dict(fila.datos or {}))
 
 
 class RepositorioNotificaciones(Protocol):

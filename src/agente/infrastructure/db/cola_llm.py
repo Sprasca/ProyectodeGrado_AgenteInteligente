@@ -30,19 +30,25 @@ from ...domain.cola_llm import (
     Paso,
     PoliticaCola,
     Reintentar,
+    Terminar,
+    aviso_de_salida_por_pausa,
+    con_conteo_de_la_pausa,
     hasta_cuando_espera,
     vencida,
 )
 from ...domain.enums import EstadoTransaccion, TipoDocumento, TipoEvento, TipoNotificacion
 from ...domain.notificaciones import (
     CLAVES_LLM_CONFIGURACION,
+    Causa,
     causa_transaccion_en_alerta,
     resolucion_llm_disponible,
 )
 from .conexion import transaccion_bd
 from .models import ColaLLMModel, DocumentoModel, TransaccionModel
-from .notificaciones import atender_en_sesion, notificar_en_sesion
+from .notificaciones import abierta_en_sesion, atender_en_sesion, notificar_en_sesion
 from .transacciones import a_registro, aplicar_clasificacion, datos_clasificacion, nuevo_evento
+
+_PAUSA = (TipoNotificacion.LLM_NO_DISPONIBLE, CLAVES_LLM_CONFIGURACION)  # la notificación de la pausa
 
 # Clave del candado consultivo de la cola (pg_try_advisory_xact_lock): un número fijo de la aplicación.
 CANDADO_COLA_LLM = 6_100_301
@@ -155,7 +161,7 @@ class ColaLLMSQL:
     ) -> None:
         """El desenlace de un intento, en la misma transacción de la vuelta."""
         for aviso in desenlace.avisos:
-            notificar_en_sesion(sesion, aviso)
+            notificar_en_sesion(sesion, self._con_conteo_de_la_pausa(sesion, aviso))
         if desenlace.groq_respondio:
             # La clave y el modelo sirven: termina la pausa. No gastó nada del límite desde el primer intento: este se
             # corre lo que duró la pausa.
@@ -188,9 +194,15 @@ class ColaLLMSQL:
         sesion.add(nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=despues))
         sesion.delete(fila)
         sesion.flush()
+        if isinstance(desenlace, Terminar) and desenlace.por_pausa:
+            notificar_en_sesion(sesion, aviso_de_salida_por_pausa(abierta_en_sesion(sesion, *_PAUSA), item))
         if t.estado == EstadoTransaccion.EN_ALERTA.value:
             # Recién ahora: mientras estuvo en la cola no hubo notificación al contador ni al auxiliar.
             notificar_en_sesion(sesion, causa_transaccion_en_alerta(a_registro(t)))
+
+    @staticmethod
+    def _con_conteo_de_la_pausa(sesion: Session, aviso: Causa) -> Causa:
+        return con_conteo_de_la_pausa(aviso, abierta_en_sesion(sesion, aviso.tipo, (aviso.clave,)))
 
     def registrar_falla(
         self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime

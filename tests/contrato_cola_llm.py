@@ -263,7 +263,14 @@ class ContratoColaLLM:
             assert any("en pausa 30 minutos" in m and str(error) in m for m in t.motivos_alerta)
         # Un intento por minuto durante la pausa; max_intentos=2 no aplica a la configuración inválida.
         assert 28 <= groq.llamadas <= 31
-        assert self.tipos("admin").count((T.LLM_NO_DISPONIBLE, False)) == 11  # la de configuración y una por factura
+        # El ADMIN: una sola notificación por causa (la de la pausa), con el conteo de las 10 que salieron.
+        admin = self.n.listar(self.u["admin"])
+        assert [(x.tipo, x.atendida_en is not None) for x in admin] == [(T.LLM_NO_DISPONIBLE, False)]
+        assert admin[0].datos["facturas_sin_sugerencia"] == 10
+        assert "10 facturas salieron de la cola sin sugerencia" in admin[0].mensaje
+        # El contador y el auxiliar: una TRANSACCION_EN_ALERTA por factura.
+        assert self.tipos("contador") == [(T.TRANSACCION_EN_ALERTA, False)] * 10
+        assert self.tipos("auxiliar") == [(T.TRANSACCION_EN_ALERTA, False)] * 10
 
     def test_una_factura_que_llega_a_mitad_de_la_pausa_cuenta_desde_su_llegada(self):
         error = ClaveGroqInvalida("Groq respondió 401.")
@@ -288,6 +295,9 @@ class ContratoColaLLM:
         assert t.estado is EstadoTransaccion.EN_ALERTA and not t.partidas
         assert any("en pausa 30 minutos" in m for m in t.motivos_alerta)
         assert t.duracion_cola_ms == 30 * 60 * 1000
+        # La misma notificación de la pausa para el ADMIN: los reintentos de cada minuto no borraron el conteo.
+        admin = self.n.listar(self.u["admin"])
+        assert len(admin) == 1 and admin[0].datos["facturas_sin_sugerencia"] == 2
 
     def test_pausa_resuelta_a_los_10_minutos_todas_reciben_sugerencia_sin_gastar_su_limite(self):
         ids = [self.encolar() for _ in range(3)]

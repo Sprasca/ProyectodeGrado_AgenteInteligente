@@ -14,6 +14,9 @@ from agente.domain.cola_llm import (
     Paso,
     PoliticaCola,
     Reintentar,
+    Terminar,
+    aviso_de_salida_por_pausa,
+    con_conteo_de_la_pausa,
     hasta_cuando_espera,
     vencida,
 )
@@ -97,7 +100,8 @@ class ColaLLMMemoria:
         notificaciones = self.repo.notificaciones
         for aviso in desenlace.avisos:
             if notificaciones is not None:
-                notificaciones.notificar(aviso)
+                abierta = notificaciones.abierta(aviso.tipo, (aviso.clave,))
+                notificaciones.notificar(con_conteo_de_la_pausa(aviso, abierta))
         if desenlace.groq_respondio:
             for fila in self.repo.cola.values():
                 if fila.pausa_desde is not None and fila.primer_intento_en is not None:
@@ -118,6 +122,9 @@ class ColaLLMMemoria:
             return
         despues = datos_clasificacion(desenlace.resultado) | {"cola_llm": datos_de_cola(item)}
         self.repo.terminar_en_cola(id_, desenlace.resultado, despues)
+        if isinstance(desenlace, Terminar) and desenlace.por_pausa and notificaciones is not None:
+            abierta = notificaciones.abierta(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVES_LLM_CONFIGURACION)
+            notificaciones.notificar(aviso_de_salida_por_pausa(abierta, item))
 
     def registrar_falla(
         self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime
