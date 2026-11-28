@@ -394,8 +394,8 @@ def causa_llm_clave_invalida(error: str, numero_factura: str) -> Causa:
     mensaje = (
         f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
         f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
-        "el siguiente intento la vuelve a leer, sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS desde "
-        "su primer intento pasa a alerta sin sugerencia."
+        "el siguiente intento la vuelve a leer, sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas "
+        "en cola pasan juntas a alerta sin sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
     )
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, {"error": error})
 
@@ -411,8 +411,8 @@ def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str)
         f"ALERTA TÉCNICA: el modelo de Groq configurado ({modelo}, GROQ_MODELO) no está disponible: {error} La cola "
         f"del LLM está en pausa y se vuelve a probar cada minuto (primera factura en espera: {numero_factura}). "
         "Corrija GROQ_MODELO en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
-        "sin reiniciar. Cada factura que supere COLA_LLM_MAX_MINUTOS desde su primer intento pasa a alerta sin "
-        "sugerencia."
+        "sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas en cola pasan juntas a alerta sin "
+        "sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
     )
     datos = {"error": error, "modelo": modelo}
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_MODELO_NO_DISPONIBLE, mensaje, datos)
