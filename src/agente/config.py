@@ -100,8 +100,10 @@ class Settings:
         )
         # Cuentas recuperadas por línea, similitud mínima de la cuenta que elige el LLM (compuerta) y tope de la
         # confianza de una línea decidida por el LLM: min(confianza de Groq, tope).
-        self.rag_k = _entero_positivo(obtener("RAG_K", "5"), "RAG_K")
-        self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.30"), "SIMILITUD_MINIMA")
+        # Calibrados con scripts/medir_clasificacion.py (ver README): RAG_K=10 cubre las 9 cuentas de ingreso del
+        # catálogo actual; SIMILITUD_MINIMA=0.45 es conservadora (la similitud aún no separa bien). Recalibrar.
+        self.rag_k = _entero_positivo(obtener("RAG_K", "10"), "RAG_K")
+        self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.45"), "SIMILITUD_MINIMA")
         self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
         self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
         # Cargar el modelo de embeddings al arrancar la API y el vigilante (las pruebas lo desactivan).

@@ -72,8 +72,8 @@ class ContextoNLP:
     generador: GeneradorEmbeddings
     base: BaseConocimiento
     sugeridor: Callable[[Sequence[ConsultaLinea]], RespuestaLLM]
-    k: int = 5
-    similitud_minima: float = 0.30
+    k: int = 10
+    similitud_minima: float = 0.45
     tope: Decimal = Decimal("0.90")
 
 
