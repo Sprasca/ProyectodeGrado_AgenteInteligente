@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 6A (clasificación inteligente, RF03) En Pruebas
+## Estado: Fase 6B (descuentos, impuestos y retenciones en el asiento) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -24,8 +24,9 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Clasificación inteligente (RF03): base de conocimiento del PUC con el texto oficial del Decreto 2650, embeddings locales y pgvector, LLM entre las cuentas recuperadas, evidencia, confianza y tiempos | Listo, con pruebas unitarias y de integración; calibración provisional |
 | Reporte diario: horario de la jornada, reportes parciales y de cierre, cierre programado (RF06), exportación a XML validado con XSD (RF07), anulación | Listo, con pruebas unitarias y de integración |
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
+| Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
-> El catálogo de `data/puc/` es una **semilla** de cuentas de ingresos por ventas. Las facturas de `tests/fixtures/` son sintéticas, no documentos reales. La carpeta de facturas almacena documentos sintéticos y reales que se usan como ejemplo para las pruebas.
+> El catálogo de `data/puc/` es una **semilla** de cuentas de ingresos por ventas, **definida por el experto contable** del proyecto. **No corresponde en su totalidad al Decreto 2650 de 1993**: varias cuentas no existen en el decreto y otras existen con otro significado (ver *Catálogo del experto contable y Decreto 2650*). Por decisión del equipo se mantiene como lo definió el experto; alinearlo con el decreto queda como posible trabajo futuro. Las facturas de `tests/fixtures/` son sintéticas, no documentos reales. La carpeta de facturas almacena documentos sintéticos y reales que se usan como ejemplo para las pruebas.
 
 ## Requisitos
 - Python 3.12 y [uv](https://docs.astral.sh/uv/)
@@ -39,7 +40,7 @@ uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 uv sync
 docker compose up -d db
 uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0013)
-uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira reglas obsoletas e indexa (RF03)
+uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira cuentas y reglas obsoletas e indexa (RF03)
 ```
 La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
 pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scripts/indexar_puc.py` después.
@@ -66,6 +67,7 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 | `RAG_K`, `TOPE_CONFIANZA_LLM` | Cuentas recuperadas por línea (10) y tope de la confianza de una línea decidida por el LLM (0,90). Ver *Clasificación inteligente* |
 | `LLM_APROBACION_AUTOMATICA`, `SIMILITUD_MINIMA` | `false` (por defecto): toda sugerencia del LLM queda en alerta para que la valide el contador. Con `true`, una línea del LLM puede aprobarse sola si la cuenta elegida tiene al menos `SIMILITUD_MINIMA` de similitud (0,45). Ver *Política de validación* |
 | `METODO_CONFIANZA` | Confianza de la factura: `lineas` (promedio de sus líneas, por defecto) o `valor` (ponderado por el valor de cada línea) |
+| `RETENCIONES_EN_CREDITO` | Retenciones informadas en una factura **a crédito**: `al_recaudo` (por defecto: el cliente queda por el total y se registran al recaudo, fuera de este flujo) o `registrar` (al facturar). En contado siempre se registran. Decisión del contador. Ver *Asiento de la venta* |
 | `PRECALENTAR_EMBEDDINGS` | Cargar el modelo al arrancar la API y el vigilante (`true`) |
 | `DESCRIPCIONES_PUC` | Texto oficial del PUC (`data/puc/descripciones_puc.csv`) |
 
@@ -82,13 +84,17 @@ El catálogo queda en caché y se invalida en cuanto la API crea una cuenta o cr
 
 ```bash
 uv run python scripts/sembrar_puc.py                # inserta solo las cuentas y reglas que no existan
-uv run python scripts/sembrar_puc.py --sincronizar  # además, desactiva las reglas "csv" que ya no están en los CSV
+uv run python scripts/sembrar_puc.py --sincronizar  # además, desactiva las cuentas y reglas "csv" que ya no están en los CSV
 uv run python scripts/sembrar_puc.py --forzar       # sobrescribe las existentes con lo de los CSV
 uv run python scripts/sembrar_puc.py --sin-indexar  # sin vectorizar la base de conocimiento (no descarga el modelo)
 ```
 - Sin opciones **no sobrescribe nada**: lo que el contador editó en la base se conserva. Al terminar informa cuántas filas insertó y cuántas omitió.
-- Cada regla tiene un **origen**: `csv` (la insertó este script) o `contador` (la creó el contador por la API).
-- `--sincronizar` desactiva las reglas **activas** de origen `csv` cuyo código ya no está en `reglas_ingreso.csv`, deja `DESACTIVAR` en el historial con el usuario `scripts/sembrar_puc.py` e informa cuáles desactivó. **Nunca toca reglas de origen `contador`** y no borra nada. Ejecútelo cada vez que se quite una regla de los CSV.
+- Cada cuenta y cada regla tiene un **origen**: `csv` (la insertó este script) o `contador` (la creó el contador por la API).
+- `--sincronizar`:
+  - **cuentas:** desactiva (no borra) las de origen `csv` que ya no están en `cuentas_ventas.csv` y reactiva las que vuelvan a estar. Una cuenta inactiva se sigue viendo en las transacciones que ya la usan, pero ninguna transacción nueva, regla, fragmento de la base de conocimiento ni corrección del contador la usa, y `GET /catalogo/cuentas` no la lista (crearla de nuevo por la API responde 409 y explica cómo reactivarla). `cuenta_iva()` y las demás cuentas que el agente resuelve solo eligen cuentas activas;
+  - **reglas:** desactiva las **activas** de origen `csv` cuyo código ya no está en `reglas_ingreso.csv` y las activas de cualquier origen cuya cuenta quedó inactiva, con `DESACTIVAR` en el historial (usuario `scripts/sembrar_puc.py`).
+
+  Informa qué desactivó y qué reactivó. **Nunca toca las cuentas ni las reglas de origen `contador`**, salvo una regla suya cuya cuenta quedó inactiva, y no borra nada. Ejecútelo cada vez que se quite una cuenta o una regla de los CSV. Después de la migración 0014, en una base existente: `uv run alembic upgrade head` y `uv run python scripts/sembrar_puc.py --sincronizar` (en la base de desarrollo desactivó 241004 y 4490, de versiones anteriores del CSV).
 - `--forzar` reemplaza nombre y naturaleza de las cuentas, y cuenta, palabras clave y descripción de las reglas, con lo de los CSV (también informa cuántas sobrescribió). **Pierde las ediciones del contador**. No cambia si una regla está activa o no.
 - Cada regla insertada o sobrescrita queda en el historial con el usuario `scripts/sembrar_puc.py`.
 
@@ -118,9 +124,9 @@ Groq limita los tokens por minuto (el plan gratuito, 8.000), así que una tanda 
 
 **Tiempo (menos de 3 s, p. 32 del manual).** Es el tiempo de **procesamiento**, sin la espera en la cola del LLM. Se mide desde que el documento está leído, antes de interpretar el XML o el PDF, hasta la clasificación propuesta, y aparte el tiempo del LLM y el de los embeddings (vectorizar y buscar). Queda en `duracion_clasificacion_ms`, `duracion_llm_ms` y `duracion_embeddings_ms` de la transacción y en el evento `CLASIFICADA`; si supera 3 s queda un **WARNING** en el log `agente.clasificacion`. **Fuera de la medición:** la espera hasta que termina la copia en la carpeta de entrada (`RECEPCION_ESPERA_ESTABILIDAD`), la subida HTTP y el guardado en la base. El modelo de embeddings se carga una vez por proceso y se precalienta al arrancar la API y el vigilante (unos 3,6 s), para que la primera factura no pague la carga.
 
-**Base de conocimiento.** Un fragmento por cuenta del catálogo (`fragmento_puc`), con el código, el nombre oficial, la descripción y la dinámica oficiales del Decreto 2650 (`data/puc/descripciones_puc.csv`), el nombre en el catálogo y las descripciones y palabras clave de sus reglas activas. Nada se redacta. De la dinámica se excluyen los ítems sobre ajustes por inflación, porque el artículo 7 del Decreto 1536 de 2007 los derogó (nota de vigencia del CSV); el CSV conserva el texto completo y solo cambia lo que se indexa. Su vector (384 dimensiones, fastembed con ONNX, sin PyTorch) se recalcula cuando cambia el texto, las reglas o el modelo: con `scripts/indexar_puc.py`, al sembrar y cada minuto en `scripts/recibir_facturas.py`.
+**Base de conocimiento.** Un fragmento por cuenta del catálogo (`fragmento_puc`), con el código, el nombre oficial, la descripción y la dinámica oficiales del Decreto 2650 (`data/puc/descripciones_puc.csv`), el nombre en el catálogo y las descripciones y palabras clave de sus reglas activas. Nada se redacta. **Solo si el texto del decreto corresponde a la cuenta del catálogo del experto**; si no, el fragmento y lo que recibe el LLM llevan solo `Cuenta X: <nombre del catálogo>` y sus reglas (ver *Catálogo del experto contable y Decreto 2650*). De la dinámica se excluyen los ítems sobre ajustes por inflación, porque el artículo 7 del Decreto 1536 de 2007 los derogó (nota de vigencia del CSV); el CSV conserva el texto completo y solo cambia lo que se indexa. Su vector (384 dimensiones, fastembed con ONNX, sin PyTorch) se recalcula cuando cambia el texto, las reglas o el modelo: con `scripts/indexar_puc.py`, al sembrar y cada minuto en `scripts/recibir_facturas.py`.
 
-**Texto oficial del Decreto 2650 de 1993.** `uv run python scripts/extraer_puc_oficial.py` descarga la página del [gestor normativo de la CREG](https://gestornormativo.creg.gov.co/gestor/entorno/docs/decreto_2650_1993.htm) y sus notas de vigencia, guarda una copia en `data/puc/fuente_oficial/` (fuera de git; `--sin-internet` la reutiliza) y extrae, palabra por palabra, el nombre oficial, la descripción y la dinámica de las cuentas de `cuentas_ventas.csv` más 2408 y 1355. La página declara UTF-8 pero viene en Windows-1252 con entidades HTML. Una subcuenta usa la descripción de su cuenta de 4 dígitos (`descripcion_de_la_cuenta`). Los ítems de la dinámica que ocupan las dos columnas de la tabla no se pueden asignar con certeza a débitos o créditos: quedan en `dinamica_sin_columna`. Las notas de vigencia y las modificaciones por decretos posteriores (Decreto 2894 de 1994, Decreto 2116 de 1996, Decreto 95 de 1997, Decreto 1536 de 2007, que derogó los ajustes por inflación) quedan en `notas_vigencia`.
+**Texto oficial del Decreto 2650 de 1993.** `uv run python scripts/extraer_puc_oficial.py` descarga la página del [gestor normativo de la CREG](https://gestornormativo.creg.gov.co/gestor/entorno/docs/decreto_2650_1993.htm) y sus notas de vigencia, guarda una copia en `data/puc/fuente_oficial/` (fuera de git; `--sin-internet` la reutiliza) y extrae, palabra por palabra, el nombre oficial, la descripción y la dinámica de las cuentas de `cuentas_ventas.csv` más 2408 y 1355. La página declara UTF-8 pero viene en Windows-1252 con entidades HTML. Una subcuenta usa la descripción de su cuenta de 4 dígitos (`descripcion_de_la_cuenta`, con su nombre oficial en `nombre_de_la_cuenta`). Los ítems de la dinámica que ocupan las dos columnas de la tabla no se pueden asignar con certeza a débitos o créditos: quedan en `dinamica_sin_columna`. Las notas de vigencia y las modificaciones por decretos posteriores (Decreto 2894 de 1994, Decreto 2116 de 1996, Decreto 95 de 1997, Decreto 1536 de 2007, que derogó los ajustes por inflación) quedan en `notas_vigencia`.
 
 **Política de validación: `LLM_APROBACION_AUTOMATICA=false`.** Toda línea decidida por el LLM va al contador. La razón es la calibración de abajo: con el catálogo actual la similitud no discrimina, porque la de la cuenta correcta (mediana 0,20) y la de la mejor cuenta equivocada (mediana 0,21) se superponen, así que una compuerta en `SIMILITUD_MINIMA` filtraría casi al azar. La aprobación automática de una línea del LLM se habilita solo después de medir con facturas reales que sus sugerencias coinciden con el contador en al menos el **80 %**, que es la prueba de aceptación de la Fase 8. Entonces hay que recalibrar `SIMILITUD_MINIMA` con esas mismas facturas.
 
@@ -143,7 +149,7 @@ Groq limita los tokens por minuto (el plan gratuito, 8.000), así que una tanda 
   | Corte de cabello y manicure | 4170 | 0,07 (5.ª) | 0,17 (4490) | 4170 |
   | Lavado de alfombras y cortinas | 4170 | 0,21 (2.ª) | 0,21 (4135) | 4170 |
 
-  ¹ 4490 "Arriendos" solo existe en la base local de desarrollo (de una versión anterior del CSV, que la siembra no borra), como 241004. Para arrendamientos el contador debe decidir entre 4155, 4490 y 449002.
+  ¹ 4490 "Arriendos" existía en la base local de desarrollo (de una versión anterior del CSV), como 241004. Desde la Fase 6B, `--sincronizar` las desactiva y ya no se recuperan. Para arrendamientos el contador debe decidir entre 4155 y 449002.
 
   La cuenta esperada quedó primera por similitud en 2 de 11 líneas y entre las 10 recuperadas en las 11. Similitud de la esperada: mediana 0,20 (de 0,07 a 0,50); de la mejor equivocada: mediana 0,21 (hasta 0,61). **Groq acertó 10 de 11**, casi siempre con la cuenta esperada lejos del primer puesto por similitud: quien discrimina es el LLM, no la similitud.
 - **Con `SIMILITUD_MINIMA = 0,45`** (el valor que quedaría si se habilita la aprobación automática), solo 1 de los 10 aciertos de Groq pasaría la compuerta; el error (0,26) quedaría bloqueado.
@@ -165,6 +171,55 @@ Groq limita los tokens por minuto (el plan gratuito, 8.000), así que una tanda 
 - **Modelo predeterminado: `openai/gpt-oss-20b`** (el mismo en `src/agente/config.py` y en `.env.example`). Entre los dos que se pudieron medir, es el más rápido, el que recibió menos 429 y el que más acertó. Con 11 líneas sintéticas la diferencia de aciertos no basta para comparar la precisión; la decisión se apoya en el tiempo y en los 429, y se revisa en la Fase 8 con facturas reales. El cambio a este modelo vino del commit `748232e` (17 de noviembre de 2026), que lo puso en `.env.example` sin cambiar el valor por defecto del código; ahora coinciden.
 - **`RAG_K = 10`:** con 5, la cuenta correcta no llegó al LLM en 2 de 11 líneas. Con 10 se envían todas las cuentas de ingreso del catálogo actual (9 en el CSV; 10 en la base local, que además tiene 4490); hay que bajarlo cuando el catálogo crezca.
 - **Hay que recalibrar** con facturas reales y cuentas esperadas validadas por el contador, y medir la coincidencia del LLM con el contador antes de habilitar `LLM_APROBACION_AUTOMATICA`.
+
+## Asiento de la venta (CU-06, Fase 6B)
+
+El agente arma el asiento con las cuentas del **catálogo del experto contable** (`data/puc/cuentas_ventas.csv`), según sus nombres. El manual pide el asiento por tipo de venta ("contado, crédito, con IVA, con descuento, etc.", CU-06, Tabla 6) y que quede balanceado (Tabla 8: "Ningún desbalance permitido"), pero no detalla descuentos, tarifas, INC, retenciones ni redondeo: esas reglas son las aprobadas con el equipo y están marcadas como decisiones del contador.
+
+**Cuadre de la factura.** Antes de armar el asiento se comprueba, con los valores tal como los informa la factura (sin recalcular impuestos ni redondear), que:
+
+- las líneas sumen el subtotal (`LineExtensionAmount`);
+- los tributos de las líneas sumen los de la factura, por código;
+- subtotal + impuestos − descuentos al pie + cargos al pie − anticipos + redondeo = total a pagar (`PayableAmount`).
+
+Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferencia exacta en el motivo. Nunca se ajusta en silencio. Las retenciones (`WithholdingTaxTotal`) son informativas: no restan del `PayableAmount`.
+
+| Caso | Asiento | Por qué |
+|---|---|---|
+| Base | Débito: caja (`1105`), bancos (`1110`) o clientes (`1306` bienes, `1308` servicios) por el total a pagar. Crédito: el ingreso de cada línea en su cuenta | Como antes de la Fase 6B |
+| Descuento comercial en una línea de **bienes** | Ingreso **bruto** (valor de la línea + descuento) y débito a **4175** por el descuento | 4175 es la cuenta del experto para "Devoluciones, rebajas y descuentos en venta de bienes": el ingreso bruto y el descuento quedan visibles |
+| Descuento en una línea de **servicios** | Ingreso **neto** | El catálogo no tiene cuenta de descuentos en venta de servicios |
+| Descuento comercial **al pie** | Débito a 4175, si todas las líneas son de bienes. Con servicios: `EN_ALERTA` sin asiento | Ídem |
+| Descuento **condicionado** (pronto pago, volumen) | `EN_ALERTA` con el asiento propuesto | Nace cuando se cumple la condición (530530, 530535), no en la factura. Se reconoce por el motivo (`AllowanceChargeReason`) |
+| IVA | Crédito a **24100501** (venta de bienes) o **24100502** (venta de servicios) según la cuenta de ingreso de la línea (4120 y 4135 son bienes; el resto, servicios), **una partida por tarifa** (19 %, 5 %…). Las líneas exentas (0 %) o excluidas (sin IVA) no generan partida; su tarifa queda en el detalle de la línea | Subcuentas del experto en lugar de 241005 |
+| IVA sin detalle por línea | Si todas las líneas son del mismo tipo, el IVA de la factura va a esa subcuenta. Si hay bienes y servicios: `EN_ALERTA` sin asiento | No se puede separar |
+| INC | Crédito a la cuenta del rol `inc` (**241010**). Mientras el catálogo no la tenga: `EN_ALERTA` sin asiento | El catálogo no tiene cuenta para el INC y el Decreto 2650 (1993) es anterior a él |
+| Retenciones informadas | Débito a **170502** (retención en la fuente), **171004** (IVA retenido) y **171010** (ICA retenido); el cobro, por el total menos las retenciones. En contado, siempre; a crédito, según `RETENCIONES_EN_CREDITO` | En contado el dinero llega neto |
+| Otro tributo, otra retención, cargo al pie, anticipo (`PrepaidAmount`) o redondeo (`PayableRoundingAmount`) | `EN_ALERTA` sin asiento, con el motivo | El catálogo no tiene cuenta |
+| Devoluciones (notas crédito) | **Fuera de este flujo**: una nota crédito es un `CreditNote`, que no se recibe | Para una fase posterior (4175, 24100507, 24100508) |
+
+**Códigos de la DIAN por confirmar** con la tabla de tributos del anexo técnico vigente (el manual cita la Resolución 000227 de 2025): tributos `01` IVA, `03` ICA, `04` INC; retenciones `05` ReteIVA, `06` ReteRenta, `07` ReteICA. Están en `src/agente/domain/factura.py` (`CODIGO_*`). La regla de cuadre del `PayableAmount` también está por confirmar con el anexo.
+
+**Facturas de prueba** (sintéticas, en `tests/fixtures/fase6b/`, con la estructura de `factura_comercio_contado.xml`):
+
+| Factura | Caso | Asiento (D = débito, C = crédito) | Estado |
+|---|---|---|---|
+| `a_descuento_linea.xml` | Descuento por línea, bienes, contado en efectivo | D 1105 107.100; D 4175 10.000; C 4135 100.000; C 24100501 17.100 | Aprobada |
+| `b_descuento_pie.xml` | Descuento al pie, bienes, crédito | D 1306 233.000; D 4175 5.000; C 4135 200.000; C 24100501 38.000 | Aprobada |
+| `c_iva_tarifas.xml` | IVA 19 % y 5 % y una línea exenta, transferencia | D 1110 379.000; C 4135 350.000; C 24100501 19.000 (19 %); C 24100501 10.000 (5 %) | Aprobada |
+| `d_servicios_iva.xml` | Servicios con IVA, crédito | D 1308 595.000; C 4145 500.000; C 24100502 95.000 | Aprobada |
+| `e_inc.xml` | INC 8 % en un restaurante, efectivo | Sin asiento: no hay cuenta para el INC. Con 241010 en el catálogo: D 1105 108.000; C 4140 100.000; C 241010 8.000 | En alerta |
+| `f_retenciones_contado.xml` | Retenciones de renta, IVA e ICA, contado | D 1110 1.111.840; D 170502 40.000; D 171004 28.500; D 171010 9.660; C 4155 1.000.000; C 24100502 190.000 | Aprobada |
+| `g_retenciones_credito.xml` | Las mismas retenciones, crédito | `al_recaudo`: D 1308 1.190.000; C 4155 1.000.000; C 24100502 190.000. `registrar`: como F, con 1308 por 1.111.840 | Aprobada |
+| `h_redondeo.xml` | Redondeo de 4 pesos, efectivo | Sin asiento: no hay cuenta de redondeo | En alerta |
+
+**Decisiones del contador:**
+
+1. **Descuento comercial:** 4175 con el ingreso bruto (implementado) o ingreso neto; y qué hacer con los descuentos en venta de servicios.
+2. **Cuenta para el INC:** propuesta 241010 "Impuesto nacional al consumo" (CREDITO), para agregar a `cuentas_ventas.csv`.
+3. **Retenciones a crédito:** al recaudo (`RETENCIONES_EN_CREDITO=al_recaudo`, por defecto) o al facturar (`registrar`).
+4. **Cuentas para el redondeo, los cargos al pie y los anticipos.** Hoy van a alerta.
+5. **111005 "Cuenta corriente":** si conserva el texto del decreto (hoy no, porque su nombre oficial es MONEDA NACIONAL).
 
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
@@ -320,8 +375,8 @@ Los eventos y el documento original no se borran en cascada con la transacción.
 - **Reintento del cierre.** El cierre programado no reintenta: si no pudo cerrar, el auxiliar o el contador cierran a mano. Confirmar que no necesita un segundo intento automático.
 - **Qué es RN07.** El manual la cita en RF06 pero no la define.
 
-#### Decisiones pendientes (Fase 6A, clasificación inteligente)
-- **Revisión del catálogo frente al Decreto 2650** (según `data/puc/descripciones_puc.csv`). En esta fase no se cambió ninguna cuenta, ningún nombre ni el orden de `cuenta_iva()`.
+#### Decisiones pendientes (Fases 6A y 6B, clasificación inteligente y catálogo)
+- **Catálogo del experto contable y Decreto 2650.** El catálogo (`data/puc/cuentas_ventas.csv`) proviene del experto contable del proyecto y **no corresponde en su totalidad al Decreto 2650** (según `data/puc/descripciones_puc.csv`). **Decisión del equipo (Fase 6B):** se mantiene como lo definió el experto; no se cambian ni se renombran cuentas para alinearlas con el decreto. La alineación queda como posible trabajo futuro.
 
   | Código | Nombre en `cuentas_ventas.csv` | Nombre oficial en el decreto | Situación |
   |---|---|---|---|
@@ -362,11 +417,13 @@ Los eventos y el documento original no se borran en cascada con la transacción.
 
   En total, 23 códigos no existen en el decreto y 6 existen con otro significado. Las demás cuentas del catálogo existen con el mismo nombre, salvo tildes, comas o abreviaturas.
 
-  **Dos opciones** (para decidir con el contador antes de la Fase 6B):
-  1. **Alinear el catálogo con el Decreto 2650:** reemplazar los códigos que no existen o que significan otra cosa por los del decreto (por ejemplo, 2408 para el IVA por pagar y 1305 para clientes), con su nombre oficial. La base de conocimiento y la evidencia quedan coherentes con el texto oficial que se indexa.
-  2. **Declarar en el manual otro plan de referencia:** si el catálogo sigue el plan de cuentas propio de la empresa o el de su ERP, el manual debe decirlo y citar su fuente. Entonces el texto del Decreto 2650 solo sirve para las cuentas que coinciden, y las demás se indexan sin texto oficial (solo el nombre y las reglas).
-- **IVA por pagar.** En el Decreto 2650 es la cuenta **2408** (IMPUESTO SOBRE LAS VENTAS POR PAGAR). El catálogo usa 241005, que no existe en el decreto.
-- **241004 y 241005.** La base local de desarrollo tiene **241004** (de una versión anterior del CSV, que la siembra no borra) y el CSV tiene **241005**. Como `cuenta_iva()` prefiere 241004, la base y el CSV registran el IVA en cuentas distintas.
+  **Consecuencia en la base de conocimiento.** Una cuenta usa el texto del decreto solo si corresponde a la cuenta del catálogo (`corresponde_al_decreto`):
+
+  1. una excepción de `data/puc/correspondencia_decreto.csv` decide (hoy: 1110 corresponde, porque "Depósito en instituciones financieras y cooperativas" y BANCOS significan lo mismo);
+  2. si el código existe en el decreto, su nombre del catálogo y el oficial deben compartir **más de la mitad** de las palabras significativas del nombre más corto (comparadas por sus 5 primeras letras);
+  3. si la descripción es de su cuenta de 4 dígitos, esa cuenta también debe corresponder (si no está en el catálogo, se compara el nombre de la subcuenta con el de esa cuenta).
+
+  **No usan el texto del decreto** (11, revisadas con el contador): 111005, 143010, 170502, 171004, 171010, 290505, 290510, 4215, 421505, 421508 y 530530. Su fragmento lleva solo `Cuenta X: <nombre del catálogo>` y sus reglas. La evidencia de las transacciones nuevas ya no muestra, por ejemplo, "Dividendos y participaciones" para 4215; la de las transacciones anteriores conserva lo que se consultó entonces.
 - **`METODO_CONFIANZA`** (`lineas` o `valor`): por confirmar.
 - **Cuentas esperadas de la calibración:** que el contador las valide o las reemplace por facturas reales.
 - **Calidad de la recuperación:** con los datos actuales la similitud no separa bien. Evaluar un modelo de embeddings más grande o fragmentos más cortos antes de habilitar `LLM_APROBACION_AUTOMATICA`.
