@@ -99,6 +99,8 @@ class CatalogoPUC:
         # El catálogo del experto separa el IVA por venta de bienes y de servicios.
         "iva_bienes": (("24100501", "241005", "2408"), ("impuesto al valor", "iva")),
         "iva_servicios": (("24100502", "241005", "2408"), ("impuesto al valor", "iva")),
+        # Descuento comercial en la factura (venta de bienes).
+        "descuentos_ventas": (("4175",), ("rebajas y descuentos en venta", "devoluciones en ventas")),
     }
 
     def __init__(self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso]) -> None:

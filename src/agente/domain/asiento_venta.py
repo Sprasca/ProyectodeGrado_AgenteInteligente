@@ -19,7 +19,7 @@ from decimal import Decimal
 
 from .asiento import Partida
 from .enums import CondicionPago, Naturaleza
-from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, Factura
+from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, AjusteValor, Factura
 from .puc import CatalogoPUC
 
 CERO = Decimal("0")
@@ -120,18 +120,45 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
     - Débito: caja, bancos o clientes (según la condición de pago y la cuenta de ingreso de mayor valor) por el
       total a pagar.
     - Crédito: el ingreso de cada línea en su cuenta.
+    - Descuento comercial de una línea de bienes: el ingreso va bruto y el descuento al débito de 4175
+      (devoluciones, rebajas y descuentos en venta de bienes). Una línea de servicios va neta: el catálogo no tiene
+      cuenta de descuentos en venta de servicios. El descuento al pie va a 4175 si todas las líneas son de bienes.
+      Un descuento condicionado (pronto pago, volumen) deja la factura EN_ALERTA: nace cuando se cumple la
+      condición (530530, 530535), no en la factura.
     - IVA: en la cuenta de IVA por venta de bienes (24100501) o de servicios (24100502) según la cuenta de ingreso
       de la línea, una partida por tarifa. Las líneas exentas o excluidas no generan partida.
+    - Cargos al pie, anticipos y redondeo: el catálogo no tiene cuenta (decisión del contador): sin asiento.
     """
     bloqueos: list[str] = []
+    avisos: list[str] = []
     credito = _Partidas()
+    debito_descuentos = _Partidas()
     ingresos: dict[str, Decimal] = {}
     for linea in factura.lineas:
         cuenta = cuentas.get(linea.id)
         if cuenta is None:
             continue
         ingresos[cuenta] = ingresos.get(cuenta, CERO) + linea.valor_linea
-        credito.sumar(cuenta, Naturaleza.CREDITO, linea.valor_linea, "Ingreso por venta")
+        descuento = linea.descuento if catalogo.es_ingreso_de_bienes(cuenta) else CERO
+        credito.sumar(cuenta, Naturaleza.CREDITO, linea.valor_linea + descuento, "Ingreso por venta")
+        if descuento:
+            cuenta_descuento = catalogo.resolver("descuentos_ventas")
+            debito_descuentos.sumar(cuenta_descuento, Naturaleza.DEBITO, descuento, "Descuento comercial en la línea")
+        avisos += [_aviso_condicionado(f"Línea {linea.id}", a) for a in linea.ajustes if a.condicionado]
+
+    if factura.descuento_global:
+        if all(catalogo.es_ingreso_de_bienes(c) for c in cuentas.values()):
+            cuenta_descuento = catalogo.resolver("descuentos_ventas")
+            debito_descuentos.sumar(
+                cuenta_descuento, Naturaleza.DEBITO, factura.descuento_global, "Descuento comercial al pie"
+            )
+        else:
+            bloqueos.append(
+                f"Descuento al pie de {factura.descuento_global} en una factura con servicios: el catálogo no tiene "
+                "cuenta de descuentos en venta de servicios (decisión del contador)."
+            )
+    avisos += [_aviso_condicionado("Al pie", a) for a in factura.ajustes_pie if a.condicionado]
+    bloqueos += _importes_sin_cuenta(factura)
 
     # IVA: por línea si la factura lo informa por línea; si no, el de la factura, si todas las líneas son del
     # mismo tipo (bienes o servicios).
@@ -168,4 +195,36 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
     )
     debito = _Partidas()
     debito.sumar(cuenta_cobro, Naturaleza.DEBITO, factura.total_a_pagar, f"Cobro factura {factura.numero}")
-    return PropuestaAsiento(tuple(debito.partidas() + credito.partidas()), tuple(bloqueos))
+    partidas = debito.partidas() + debito_descuentos.partidas() + credito.partidas()
+    return PropuestaAsiento(tuple(partidas), tuple(bloqueos), tuple(avisos))
+
+
+def _aviso_condicionado(donde: str, ajuste: AjusteValor) -> str:
+    return (
+        f"{donde}: descuento condicionado («{ajuste.motivo}») por {ajuste.valor}. Un descuento condicionado (pronto "
+        "pago, volumen) nace cuando se cumple la condición (530530, 530535), no en la factura: revise el asiento "
+        "propuesto (decisión del contador)."
+    )
+
+
+def _importes_sin_cuenta(factura: Factura) -> list[str]:
+    """Importes de la factura sin cuenta en el catálogo del experto: el contador decide cómo registrarlos."""
+    motivos = []
+    if factura.cargos_globales:
+        cargos = "; ".join(a.motivo for a in factura.ajustes_pie if a.es_cargo and a.motivo)
+        detalle = f" ({cargos})" if cargos else ""
+        motivos.append(
+            f"Cargo al pie de {factura.cargos_globales}{detalle}: el catálogo no tiene cuenta para los cargos al pie "
+            "(decisión del contador)."
+        )
+    if factura.anticipo:
+        motivos.append(
+            f"Anticipo (PrepaidAmount) de {factura.anticipo}: el catálogo no tiene una cuenta definida para cruzar "
+            "los anticipos de clientes (decisión del contador; candidata: 290505 De clientes)."
+        )
+    if factura.redondeo:
+        motivos.append(
+            f"Redondeo del total a pagar (PayableRoundingAmount) de {factura.redondeo}: el catálogo no tiene cuenta "
+            "para el redondeo (decisión del contador)."
+        )
+    return motivos

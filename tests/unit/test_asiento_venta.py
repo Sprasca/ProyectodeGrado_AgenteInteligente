@@ -9,7 +9,7 @@ import pytest
 from agente.domain.asiento_venta import verificar_cuadre
 from agente.domain.clasificador import clasificar
 from agente.domain.enums import EstadoTransaccion
-from agente.domain.factura import Impuesto
+from agente.domain.factura import AjusteValor, Impuesto
 from agente.infrastructure.dian.parser import parsear_xml
 
 FASE_6B = Path(__file__).resolve().parents[1] / "fixtures" / "fase6b"
@@ -103,3 +103,81 @@ def test_bienes_y_servicios_sin_iva_por_linea_va_a_alerta_sin_asiento(catalogo):
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
     assert any("vende bienes y servicios y no informa el IVA de cada línea" in m for m in resultado.motivos_alerta)
+
+
+def test_a_descuento_comercial_de_una_linea_de_bienes_ingreso_bruto_y_4175(catalogo):
+    resultado, partidas = _asiento(catalogo, _factura("a_descuento_linea.xml"))
+    assert partidas == [
+        ("1105", D, Decimal("107100.00"), "Cobro factura FV-6B-A"),
+        ("4175", D, Decimal("10000.00"), "Descuento comercial en la línea"),
+        ("4135", C, Decimal("100000.00"), "Ingreso por venta"),
+        ("24100501", C, Decimal("17100.00"), "IVA 19 % venta de bienes"),
+    ]
+    assert resultado.estado is EstadoTransaccion.APROBADA_AUTOMATICA
+
+
+def test_b_descuento_comercial_al_pie_a_4175(catalogo):
+    _, partidas = _asiento(catalogo, _factura("b_descuento_pie.xml"))
+    assert partidas == [
+        ("1306", D, Decimal("233000.00"), "Cobro factura FV-6B-B"),
+        ("4175", D, Decimal("5000.00"), "Descuento comercial al pie"),
+        ("4135", C, Decimal("200000.00"), "Ingreso por venta"),
+        ("24100501", C, Decimal("38000.00"), "IVA 19 % venta de bienes"),
+    ]
+
+
+def test_el_descuento_de_una_linea_de_servicios_va_neto(catalogo):
+    factura = _factura("d_servicios_iva.xml")
+    linea = replace(factura.lineas[0], ajustes=(AjusteValor(False, Decimal("50000.00"), "Descuento comercial"),))
+    _, partidas = _asiento(catalogo, replace(factura, lineas=(linea,)))
+    assert ("4145", C, Decimal("500000.00"), "Ingreso por venta") in partidas
+    assert not [p for p in partidas if p[0] == "4175"]
+
+
+def test_el_descuento_al_pie_con_servicios_va_a_alerta_sin_asiento(catalogo):
+    factura = replace(
+        _factura("d_servicios_iva.xml"),
+        ajustes_pie=(AjusteValor(False, Decimal("5000.00"), "Descuento comercial"),),
+        descuento_global=Decimal("5000.00"),
+        total_a_pagar=Decimal("590000.00"),
+    )
+    resultado = clasificar(factura, catalogo)
+    assert resultado.asiento is None
+    assert any("Descuento al pie de 5000.00 en una factura con servicios" in m for m in resultado.motivos_alerta)
+
+
+def test_un_descuento_condicionado_deja_la_factura_en_alerta_con_el_asiento_propuesto(catalogo):
+    factura = _factura("a_descuento_linea.xml")
+    ajuste = AjusteValor(False, Decimal("10000.00"), "Descuento por pronto pago")
+    factura = replace(factura, lineas=(replace(factura.lineas[0], ajustes=(ajuste,)),))
+    resultado = clasificar(factura, catalogo)
+    assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is not None
+    assert any("Línea 1: descuento condicionado («Descuento por pronto pago»)" in m for m in resultado.motivos_alerta)
+
+
+def test_h_el_redondeo_sin_cuenta_va_a_alerta_sin_asiento(catalogo):
+    resultado = clasificar(_factura("h_redondeo.xml"), catalogo)
+    assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
+    assert any("Redondeo del total a pagar (PayableRoundingAmount) de 4.00" in m for m in resultado.motivos_alerta)
+
+
+@pytest.mark.parametrize(
+    ("cambios", "texto"),
+    [
+        (
+            {
+                "ajustes_pie": (AjusteValor(True, Decimal("1000.00"), "Flete"),),
+                "cargos_globales": Decimal("1000.00"),
+                "total_a_pagar": Decimal("596000.00"),
+            },
+            "Cargo al pie de 1000.00 (Flete)",
+        ),
+        ({"anticipo": Decimal("95000.00"), "total_a_pagar": Decimal("500000.00")}, "Anticipo (PrepaidAmount) de"),
+    ],
+)
+def test_cargos_al_pie_y_anticipos_sin_cuenta_van_a_alerta_sin_asiento(catalogo, cambios, texto):
+    factura = replace(_factura("d_servicios_iva.xml"), **cambios)
+    assert verificar_cuadre(factura) == []
+    resultado = clasificar(factura, catalogo)
+    assert resultado.asiento is None
+    assert any(texto in m for m in resultado.motivos_alerta)
