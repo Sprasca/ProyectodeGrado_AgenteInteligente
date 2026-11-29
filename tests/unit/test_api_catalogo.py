@@ -10,12 +10,13 @@ from repositorio_memoria import RepositorioMemoria
 from sqlalchemy.exc import OperationalError
 
 import agente.composicion as aplicacion
-from agente.api.main import app, get_repositorio, get_repositorio_catalogo
+from agente.api.main import app
 from agente.config import Settings, get_settings
 from agente.domain.enums import Rol
 from agente.domain.puc import CatalogoPUC
 from agente.infrastructure.db.repositorio import cargar_catalogo_bd
 from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
+from agente.interfaces.api.dependencias import get_repositorio, get_repositorio_catalogo
 
 XML = (Path(__file__).resolve().parents[1] / "fixtures" / "factura_comercio_contado.xml").read_bytes()
 CONTADOR = encabezados(Rol.CONTADOR)  # lee y administra cuentas y reglas

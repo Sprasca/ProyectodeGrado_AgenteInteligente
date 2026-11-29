@@ -10,15 +10,15 @@ from repositorio_memoria import RepositorioMemoria
 from repositorio_notificaciones_memoria import RepositorioNotificacionesMemoria
 from repositorio_reportes_memoria import RepositorioReportesMemoria
 
-from agente.api.main import (
-    app,
+from agente.api.main import app
+from agente.application.clasificar_con_nlp import invalidar_catalogo
+from agente.interfaces.api.dependencias import (
     get_repositorio,
     get_repositorio_catalogo,
     get_repositorio_horario,
     get_repositorio_notificaciones,
     get_repositorio_reportes,
 )
-from agente.application.clasificar_con_nlp import invalidar_catalogo
 
 
 @pytest.fixture

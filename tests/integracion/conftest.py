@@ -117,7 +117,7 @@ def usuarios_bd(fabrica_bd):
 @pytest.fixture
 def como_bd(usuarios_bd):
     """como_bd(Rol.CONTADOR) → encabezados con un token del usuario real de ese rol."""
-    from agente.api.autenticacion import crear_token
+    from agente.interfaces.api.autenticacion import crear_token
 
     return lambda rol: {"Authorization": f"Bearer {crear_token(usuarios_bd[rol])}"}
 

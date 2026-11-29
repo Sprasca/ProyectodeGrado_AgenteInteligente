@@ -9,11 +9,11 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
-from .. import composicion
-from ..application.puertos.usuarios import RepositorioUsuarios
-from ..application.usuarios import usuario_activo
-from ..config import Settings, get_settings
-from ..domain.usuarios import Usuario
+from ... import composicion
+from ...application.puertos.usuarios import RepositorioUsuarios
+from ...application.usuarios import usuario_activo
+from ...config import Settings, get_settings
+from ...domain.usuarios import Usuario
 
 ALGORITMO = "HS256"
 # HS256 necesita al menos 256 bits de clave: con menos, el token se puede forzar por fuerza bruta.
@@ -28,7 +28,7 @@ def validar_secreto(settings: Settings) -> None:
     if not settings.jwt_secreto:
         raise ConfiguracionInseguraError(
             "Falta JWT_SECRETO: defínalo en .env (por ejemplo con "
-            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"). La API no arranca sin él."
+            'python -c "import secrets; print(secrets.token_urlsafe(48))"). La API no arranca sin él.'
         )
     if len(settings.jwt_secreto) < LONGITUD_MINIMA_SECRETO:
         raise ConfiguracionInseguraError(

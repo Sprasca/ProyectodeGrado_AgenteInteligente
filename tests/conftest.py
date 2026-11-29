@@ -53,8 +53,8 @@ def usuarios_api():
     """Instala en la API los tres usuarios de prueba (CONTADOR, AUXILIAR, ADMIN) en memoria."""
     from autenticacion_pruebas import usuarios_de_prueba
 
-    from agente.api.autenticacion import get_repositorio_usuarios
     from agente.api.main import app
+    from agente.interfaces.api.autenticacion import get_repositorio_usuarios
 
     repo = usuarios_de_prueba()
     app.dependency_overrides[get_repositorio_usuarios] = lambda: repo

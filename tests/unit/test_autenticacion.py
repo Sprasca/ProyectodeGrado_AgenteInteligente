@@ -10,10 +10,10 @@ import jwt
 import pytest
 from autenticacion_pruebas import CONTRASENA, USUARIOS, encabezados, ruta_concreta
 
-from agente.api.autenticacion import crear_token
-from agente.api.permisos import PERMISO_POR_RUTA
 from agente.config import Settings, get_settings
 from agente.domain.enums import Rol
+from agente.interfaces.api.autenticacion import crear_token
+from agente.interfaces.api.permisos import PERMISO_POR_RUTA
 
 RAIZ = Path(__file__).resolve().parents[2]
 

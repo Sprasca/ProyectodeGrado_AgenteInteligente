@@ -16,9 +16,10 @@ from fabricas import (
 from fastapi.testclient import TestClient
 from repositorio_memoria import RepositorioMemoria
 
-from agente.api.main import app, get_repositorio
+from agente.api.main import app
 from agente.domain.enums import Rol
 from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
+from agente.interfaces.api.dependencias import get_repositorio
 
 CONTADOR = encabezados(Rol.CONTADOR)  # consulta, aprueba y corrige
 AUXILIAR = encabezados(Rol.AUXILIAR)  # carga facturas

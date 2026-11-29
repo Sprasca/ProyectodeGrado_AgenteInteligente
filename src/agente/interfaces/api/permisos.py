@@ -12,8 +12,8 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 
-from ..domain.enums import Rol
-from ..domain.usuarios import Usuario
+from ...domain.enums import Rol
+from ...domain.usuarios import Usuario
 from .autenticacion import usuario_actual
 
 
@@ -57,9 +57,7 @@ PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
     ),
     # El ADMIN administra usuarios y, como responsable de mantenimiento, recibe las notificaciones técnicas.
     # No lee ni resuelve transacciones ni edita reglas.
-    Rol.ADMIN: frozenset(
-        {Permiso.ADMINISTRAR_USUARIOS, Permiso.LEER_NOTIFICACIONES, Permiso.ATENDER_NOTIFICACIONES}
-    ),
+    Rol.ADMIN: frozenset({Permiso.ADMINISTRAR_USUARIOS, Permiso.LEER_NOTIFICACIONES, Permiso.ATENDER_NOTIFICACIONES}),
 }
 
 PERMISO_POR_RUTA: dict[tuple[str, str], Permiso] = {
@@ -123,9 +121,7 @@ def autorizar(request: Request, usuario: Annotated[Usuario, Depends(usuario_actu
     ruta = request.scope["route"].path
     permiso = PERMISO_POR_RUTA.get((metodo, ruta))
     if permiso is None or not tiene_permiso(usuario.rol, permiso):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, f"El rol {usuario.rol} no tiene permiso para {metodo} {ruta}."
-        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"El rol {usuario.rol} no tiene permiso para {metodo} {ruta}.")
     return usuario
 
 
