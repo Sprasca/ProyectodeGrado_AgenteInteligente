@@ -3,32 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from ...application.puertos.conocimiento import (
+    BaseConocimiento as BaseConocimiento,
+)
+from ...application.puertos.conocimiento import (
+    ResumenIndexacion as ResumenIndexacion,
+)
 from ...domain.conocimiento import FragmentoRecuperado, TextoOficial, fragmentos, huella
 from ..conocimiento.embeddings import GeneradorEmbeddings
 from .conexion import transaccion_bd
 from .models import FragmentoPUCModel
 from .repositorio import cargar_catalogo
-
-
-@dataclass(frozen=True)
-class ResumenIndexacion:
-    modelo: str
-    vectorizados: tuple[str, ...]  # cuentas cuyo fragmento se (re)vectorizó
-    al_dia: int
-
-
-class BaseConocimiento(Protocol):
-    def buscar(self, vector: Sequence[float], k: int, cuentas: Iterable[str]) -> list[FragmentoRecuperado]:
-        """Los k fragmentos más parecidos entre esas cuentas, del más al menos parecido."""
-        ...
 
 
 class RepositorioConocimientoSQL:

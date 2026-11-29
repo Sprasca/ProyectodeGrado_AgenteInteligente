@@ -13,10 +13,10 @@ import time
 from collections.abc import Callable
 
 from ..config import Settings
-from ..infrastructure.conocimiento.embeddings import ErrorEmbeddings, GeneradorEmbeddings
 from ..infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
-from ..infrastructure.db.conocimiento import RepositorioConocimientoSQL, ResumenIndexacion
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
+from ..infrastructure.db.conocimiento import RepositorioConocimientoSQL
+from .puertos.conocimiento import ErrorEmbeddings, GeneradorEmbeddings, ResumenIndexacion
+from .puertos.errores import RepositorioNoDisponibleError
 
 log = logging.getLogger("agente.conocimiento")
 

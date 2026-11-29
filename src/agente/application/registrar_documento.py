@@ -15,9 +15,9 @@ from ..domain.documento import DocumentoOriginal
 from ..domain.enums import CanalRecepcion, TipoDocumento
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import ResultadoClasificacion
-from ..infrastructure.db.transacciones import RepositorioTransacciones
 from ..infrastructure.dian.documentos import leer_documento
 from .clasificar_con_nlp import clasificar_hibrido
+from .puertos.transacciones import RepositorioTransacciones
 
 log = logging.getLogger("agente.clasificacion")
 

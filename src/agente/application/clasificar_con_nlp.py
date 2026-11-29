@@ -20,19 +20,13 @@ from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposClasificacion
-from ..infrastructure.conocimiento.embeddings import ErrorEmbeddings, GeneradorEmbeddings
-from ..infrastructure.db.conocimiento import BaseConocimiento
 from ..infrastructure.db.repositorio import cargar_catalogo_bd
 from ..infrastructure.db.session import fabrica_compartida
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
 from ..infrastructure.dian.lector_carpeta import leer_carpeta
-from ..infrastructure.llm.groq_cliente import (
-    Candidata,
-    ConsultaLinea,
-    ErrorGroq,
-    RespuestaLLM,
-    sugerir_cuentas,
-)
+from ..infrastructure.llm.groq_cliente import ErrorGroq, sugerir_cuentas
+from .puertos.conocimiento import BaseConocimiento, ErrorEmbeddings, GeneradorEmbeddings
+from .puertos.errores import RepositorioNoDisponibleError
+from .puertos.llm import Candidata, ConsultaLinea, RespuestaLLM
 
 
 @lru_cache

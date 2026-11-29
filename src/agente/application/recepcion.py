@@ -35,9 +35,9 @@ from ..domain.documento import DocumentoOriginal, DocumentoRegistrado
 from ..domain.enums import CanalRecepcion, TipoDocumento
 from ..domain.errors import FacturaDuplicadaError
 from ..domain.notificaciones import Causa, causa_archivo_no_recibido
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
 from ..infrastructure.dian.documentos import tipo_por_nombre
 from ..infrastructure.dian.validacion import validar_documento
+from .puertos.errores import RepositorioNoDisponibleError
 
 log = logging.getLogger("agente.recepcion")
 

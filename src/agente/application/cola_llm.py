@@ -23,7 +23,6 @@ import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
 
 from ..config import Settings, get_settings
 from ..domain.cola_llm import (
@@ -55,28 +54,14 @@ from ..infrastructure.llm.groq_cliente import (
     ModeloGroqNoDisponible,
 )
 from .clasificar_con_nlp import catalogo_por_defecto, clasificar_sin_sugerencia
+from .puertos.cola_llm import (
+    ColaLLM as ColaLLM,
+)
 from .registrar_documento import clasificar_documento
 
 log = logging.getLogger("agente.cola_llm")
 
 
-class ColaLLM(Protocol):
-    def atender_siguiente(
-        self, ahora: datetime, atender: Callable[[ItemCola, datetime], Desenlace], politica: PoliticaCola
-    ) -> Paso:
-        """
-        Toma la cabeza de la cola (si ningún otro trabajador está activo) y, si ya le toca o venció su límite,
-        aplica atender(...) y guarda el desenlace en una sola transacción. Si no, devuelve cuánto esperar.
-        """
-        ...
-
-    def registrar_falla(self, transaccion_id, error: str, proximo_intento_en: datetime, ahora: datetime) -> None:
-        """Un error inesperado al atender la factura: cuenta como intento y espera (nunca traba la cola)."""
-        ...
-
-    def cabeza(self) -> ItemCola | None: ...
-
-    def pendientes(self) -> int: ...
 
 
 Clasificador = Callable[[ItemCola], ResultadoClasificacion]

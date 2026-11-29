@@ -1,9 +1,11 @@
 """Lee facturas .xml y .pdf desde una carpeta origen configurable."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 
+from ...application.puertos.documentos import (
+    ArchivoLeido as ArchivoLeido,
+)
 from ...config import get_settings
 from ...domain.enums import TipoDocumento
 from ...domain.errors import RutaNoPermitidaError
@@ -13,11 +15,6 @@ from .documentos import leer_documento, tipo_por_nombre
 EXTENSIONES = {".xml", ".pdf"}
 
 
-@dataclass(frozen=True)
-class ArchivoLeido:
-    ruta: Path
-    factura: Factura | None
-    error: str | None = None
 
 
 def leer_factura(ruta: Path) -> Factura:

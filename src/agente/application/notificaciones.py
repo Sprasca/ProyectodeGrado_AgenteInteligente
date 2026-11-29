@@ -14,13 +14,15 @@ from datetime import UTC, datetime, timedelta
 
 from ..config import Settings
 from ..domain.notificaciones import causa_correo_no_enviado, espera_del_reintento
-from ..infrastructure.db.notificaciones import RepositorioNotificaciones
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
+from .puertos.correo import (
+    Enviador as Enviador,
+)
+from .puertos.errores import RepositorioNoDisponibleError
+from .puertos.notificaciones import RepositorioNotificaciones
 
 log = logging.getLogger("agente.notificaciones")
 
 # enviar(destinatario, asunto, cuerpo); lanza una excepción si falla.
-Enviador = Callable[[str, str, str], None]
 
 
 class DespachadorCorreos:

@@ -29,9 +29,9 @@ from ..domain.notificaciones import (
     causa_exportacion_fallida,
 )
 from ..domain.reportes import EstadoJornada, ReporteDiario, estado_de_jornada
-from ..infrastructure.db.notificaciones import RepositorioNotificaciones
-from ..infrastructure.db.reportes import GeneradorArchivo, RepositorioReportes
 from ..infrastructure.erp import xml_reporte
+from .puertos.notificaciones import RepositorioNotificaciones
+from .puertos.reportes import GeneradorArchivo, RepositorioReportes
 
 log = logging.getLogger("agente.reportes")
 

@@ -14,12 +14,23 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from groq import AuthenticationError, Groq, NotFoundError, RateLimitError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
+from ...application.puertos.llm import (
+    Candidata as Candidata,
+)
+from ...application.puertos.llm import (
+    ConsultaLinea as ConsultaLinea,
+)
+from ...application.puertos.llm import (
+    RespuestaLLM as RespuestaLLM,
+)
+from ...application.puertos.llm import (
+    SugerenciaCuenta as SugerenciaCuenta,
+)
 from ...config import get_settings
 
 LONGITUD_MAXIMA_FRAGMENTO = 700  # caracteres del texto de cada cuenta en el prompt (código, nombre y descripción)
@@ -83,32 +94,12 @@ def espera_indicada(exc: Exception) -> float | None:
     return None
 
 
-class SugerenciaCuenta(BaseModel):
-    cuenta: str = ""
-    confianza: float = Field(default=0, ge=0, le=1)
-    justificacion: str = ""
 
 
-@dataclass(frozen=True)
-class Candidata:
-    codigo: str
-    texto: str
-    similitud: float
 
 
-@dataclass(frozen=True)
-class ConsultaLinea:
-    id_linea: str
-    descripcion: str
-    candidatas: tuple[Candidata, ...]
 
 
-@dataclass(frozen=True)
-class RespuestaLLM:
-    modelo: str
-    sugerencias: dict[str, SugerenciaCuenta]  # por id de línea; falta la línea si la respuesta no fue válida
-    tokens_prompt: int | None = None  # tokens del mensaje enviado, según Groq
-    tokens_respuesta: int | None = None
 
 
 SISTEMA = (
