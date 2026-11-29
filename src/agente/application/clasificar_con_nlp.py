@@ -270,8 +270,15 @@ def clasificar_sin_sugerencia(
         for linea in factura.lineas
         if emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA
     }
-    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    resultado = clasificar(
+        factura, catalogo, umbral, decisiones, settings.metodo_confianza, _retenciones_a_credito(settings)
+    )
     return replace(resultado, tiempos=TiemposClasificacion(_ms(inicio)))
+
+
+def _retenciones_a_credito(settings) -> bool:
+    """RETENCIONES_EN_CREDITO=registrar: las retenciones de una venta a crédito se registran al facturar."""
+    return settings.retenciones_en_credito == "registrar"
 
 
 def clasificar_hibrido(
@@ -295,7 +302,13 @@ def clasificar_hibrido(
     settings = get_settings()
     umbral = umbral if umbral is not None else settings.umbral_confianza
     if usar_nlp and diferir_llm and factura.es_venta and necesita_llm(factura, catalogo):
-        reglas = clasificar(factura, catalogo, umbral, metodo_confianza=settings.metodo_confianza)
+        reglas = clasificar(
+            factura,
+            catalogo,
+            umbral,
+            metodo_confianza=settings.metodo_confianza,
+            retenciones_a_credito=_retenciones_a_credito(settings),
+        )
         return replace(
             reglas,
             asiento=None,
@@ -310,7 +323,9 @@ def clasificar_hibrido(
         decisiones = decidir_lineas_sin_regla(
             factura, catalogo, contexto or contexto_por_defecto(), cronometro, relanzar_llm
         )
-    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    resultado = clasificar(
+        factura, catalogo, umbral, decisiones, settings.metodo_confianza, _retenciones_a_credito(settings)
+    )
     tiempos = TiemposClasificacion(_ms(inicio), cronometro.llm_ms, cronometro.embeddings_ms)
     return replace(resultado, tiempos=tiempos)
 

@@ -102,6 +102,10 @@ class CatalogoPUC:
         # Impuesto nacional al consumo: el catálogo del experto no tiene cuenta (decisión del contador; propuesta
         # 241010). Mientras no exista, una factura con INC queda EN_ALERTA sin asiento.
         "inc": (("241010",), ("impuesto nacional al consumo", "impoconsumo")),
+        # Retenciones que el cliente practicó (anticipos de impuestos a favor). Entre paréntesis, las del decreto.
+        "retencion_fuente": (("170502", "135515"), ("retencion en la fuente",)),
+        "retencion_iva": (("171004", "135517"), ("impuesto a las ventas retenido", "iva retenido")),
+        "retencion_ica": (("171010", "135518"), ("industria y comercio retenido", "ica retenido")),
         # Descuento comercial en la factura (venta de bienes).
         "descuentos_ventas": (("4175",), ("rebajas y descuentos en venta", "devoluciones en ventas")),
     }

@@ -136,6 +136,14 @@ class Settings:
         self.metodo_confianza = obtener("METODO_CONFIANZA", "lineas").strip().lower()
         if self.metodo_confianza not in ("lineas", "valor"):
             raise ValueError(f"METODO_CONFIANZA debe ser 'lineas' o 'valor', no {self.metodo_confianza!r}.")
+        # Retenciones informadas en una factura a CRÉDITO (decisión del contador): "al_recaudo" (por defecto) no
+        # las registra al facturar (el cliente queda por el total; se registran al recaudo, fuera de este flujo);
+        # "registrar" las registra al facturar. En contado siempre se registran: el dinero llega neto.
+        self.retenciones_en_credito = obtener("RETENCIONES_EN_CREDITO", "al_recaudo").strip().lower()
+        if self.retenciones_en_credito not in ("al_recaudo", "registrar"):
+            raise ValueError(
+                f"RETENCIONES_EN_CREDITO debe ser 'al_recaudo' o 'registrar', no {self.retenciones_en_credito!r}."
+            )
         # Notificaciones por correo (RF04), canal OPCIONAL: solo con SMTP_HOST y SMTP_REMITENTE. Sin ellas,
         # solo la bandeja de la aplicación, sin errores.
         self.smtp_host = obtener("SMTP_HOST", "").strip()

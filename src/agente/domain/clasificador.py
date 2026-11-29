@@ -90,6 +90,7 @@ def clasificar(
     umbral_confianza: Decimal = Decimal("0.80"),
     decisiones: Mapping[str, DecisionLinea] | None = None,
     metodo_confianza: str = "lineas",
+    retenciones_a_credito: bool = False,
 ) -> ResultadoClasificacion:
     """
     Aplica las reglas del catálogo (data/puc) y construye el asiento de partida doble.
@@ -99,6 +100,9 @@ def clasificar(
     el motivo deja la factura EN_ALERTA (sugerencia pendiente de validación del contador). Sin cuenta, la línea
     sigue SIN_REGLA con el motivo. La confianza de la factura es el promedio de las confianzas de sus líneas
     (con solo reglas, la proporción de líneas clasificadas).
+
+    retenciones_a_credito (RETENCIONES_EN_CREDITO=registrar): las retenciones de una venta a crédito se registran
+    al facturar; si no, al recaudo. En contado siempre (ver asiento_venta.armar_asiento).
 
     Las cuentas de caja, bancos, clientes e IVA se resuelven desde el catálogo actual,
     de modo que un cambio del contador en los CSV no exige tocar este módulo.
@@ -183,7 +187,7 @@ def clasificar(
 
     cuentas_por_linea = {linea.id_linea: linea.cuenta_ingreso for linea in lineas if linea.cuenta_ingreso}
     try:
-        propuesta = armar_asiento(factura, catalogo, cuentas_por_linea)
+        propuesta = armar_asiento(factura, catalogo, cuentas_por_linea, retenciones_a_credito)
     except CuentaNoExisteError as exc:
         motivos.append(str(exc))
         return en_alerta(confianza, tuple(reglas_aplicadas))

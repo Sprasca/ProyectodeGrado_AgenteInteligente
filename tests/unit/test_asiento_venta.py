@@ -218,3 +218,72 @@ def test_otro_tributo_va_a_alerta_sin_asiento(catalogo):
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
     assert any("tributo con código 03 por 1000.00" in m for m in resultado.motivos_alerta)
+
+
+RETENCIONES = [
+    ("170502", D, Decimal("40000.00"), "Retención en la fuente 4 %"),
+    ("171004", D, Decimal("28500.00"), "Retención de IVA 15 %"),
+    ("171010", D, Decimal("9660.00"), "Retención de ICA 0.966 %"),
+]
+
+
+def test_f_retenciones_en_contado_se_registran_y_el_banco_recibe_el_neto(catalogo):
+    resultado, partidas = _asiento(catalogo, _factura("f_retenciones_contado.xml"))
+    assert partidas == [
+        ("1110", D, Decimal("1111840.00"), "Cobro factura FV-6B-F"),
+        *RETENCIONES,
+        ("4155", C, Decimal("1000000.00"), "Ingreso por venta"),
+        ("24100502", C, Decimal("190000.00"), "IVA 19 % venta de servicios"),
+    ]
+    assert resultado.estado is EstadoTransaccion.APROBADA_AUTOMATICA
+
+
+def test_g_retenciones_a_credito_por_defecto_se_registran_al_recaudo(catalogo):
+    _, partidas = _asiento(catalogo, _factura("g_retenciones_credito.xml"))
+    assert partidas == [
+        ("1308", D, Decimal("1190000.00"), "Cobro factura FV-6B-G"),
+        ("4155", C, Decimal("1000000.00"), "Ingreso por venta"),
+        ("24100502", C, Decimal("190000.00"), "IVA 19 % venta de servicios"),
+    ]
+
+
+def test_g_retenciones_a_credito_con_registrar_se_registran_al_facturar(catalogo):
+    resultado = clasificar(_factura("g_retenciones_credito.xml"), catalogo, retenciones_a_credito=True)
+    partidas = [(p.cuenta, p.naturaleza.value, p.valor, p.descripcion) for p in resultado.asiento.partidas]
+    assert partidas[:4] == [("1308", D, Decimal("1111840.00"), "Cobro factura FV-6B-G"), *RETENCIONES]
+
+
+def test_una_retencion_desconocida_va_a_alerta_sin_asiento(catalogo):
+    factura = replace(_factura("f_retenciones_contado.xml"), retenciones=(Impuesto("99", Decimal("100.00")),))
+    resultado = clasificar(factura, catalogo)
+    assert resultado.asiento is None
+    assert any("retención con código 99 por 100.00" in m for m in resultado.motivos_alerta)
+
+
+def test_retenciones_en_credito_en_la_configuracion(monkeypatch, tmp_path):
+    from agente.config import Settings
+
+    monkeypatch.chdir(tmp_path)  # sin .env
+    monkeypatch.delenv("RETENCIONES_EN_CREDITO", raising=False)
+    assert Settings().retenciones_en_credito == "al_recaudo"
+    monkeypatch.setenv("RETENCIONES_EN_CREDITO", "Registrar")
+    assert Settings().retenciones_en_credito == "registrar"
+    monkeypatch.setenv("RETENCIONES_EN_CREDITO", "siempre")
+    with pytest.raises(ValueError, match="RETENCIONES_EN_CREDITO"):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("valor", "cobro"), [("al_recaudo", Decimal("1190000.00")), ("registrar", Decimal("1111840.00"))]
+)
+def test_la_clasificacion_usa_retenciones_en_credito(monkeypatch, catalogo, valor, cobro):
+    from agente.application.clasificar_con_nlp import clasificar_hibrido
+    from agente.config import get_settings
+
+    monkeypatch.setenv("RETENCIONES_EN_CREDITO", valor)
+    get_settings.cache_clear()
+    try:
+        resultado = clasificar_hibrido(_factura("g_retenciones_credito.xml"), catalogo, usar_nlp=False)
+    finally:
+        get_settings.cache_clear()  # las demás pruebas, con la configuración de siempre
+    assert resultado.asiento.partidas[0].valor == cobro

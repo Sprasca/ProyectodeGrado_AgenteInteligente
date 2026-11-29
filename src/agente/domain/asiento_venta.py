@@ -20,7 +20,17 @@ from decimal import Decimal
 from .asiento import Partida
 from .enums import CondicionPago, Naturaleza
 from .errors import CuentaNoExisteError
-from .factura import CODIGO_INC, CODIGO_IVA, MEDIO_PAGO_EFECTIVO, AjusteValor, Factura, Impuesto
+from .factura import (
+    CODIGO_INC,
+    CODIGO_IVA,
+    CODIGO_RETE_FUENTE,
+    CODIGO_RETE_ICA,
+    CODIGO_RETE_IVA,
+    MEDIO_PAGO_EFECTIVO,
+    AjusteValor,
+    Factura,
+    Impuesto,
+)
 from .puc import CatalogoPUC
 
 CERO = Decimal("0")
@@ -90,6 +100,14 @@ class PropuestaAsiento:
     avisos: tuple[str, ...] = ()
 
 
+# Retenciones informadas en la factura (códigos por confirmar con el anexo técnico): rol en el catálogo y nombre.
+_RETENCIONES = {
+    CODIGO_RETE_FUENTE: ("retencion_fuente", "Retención en la fuente"),
+    CODIGO_RETE_IVA: ("retencion_iva", "Retención de IVA"),
+    CODIGO_RETE_ICA: ("retencion_ica", "Retención de ICA"),
+}
+
+
 def _porcentaje(porcentaje: Decimal | None) -> str:
     return "" if porcentaje is None else " " + format(porcentaje.normalize(), "f") + " %"
 
@@ -109,11 +127,16 @@ class _Partidas:
             clave = (cuenta, naturaleza, descripcion)
             self._valores[clave] = self._valores.get(clave, CERO) + valor
 
+    def total(self) -> Decimal:
+        return sum(self._valores.values(), CERO)
+
     def partidas(self) -> list[Partida]:
         return [Partida(c, n, v, d) for (c, n, d), v in self._valores.items()]
 
 
-def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str, str]) -> PropuestaAsiento:
+def armar_asiento(
+    factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str, str], retenciones_a_credito: bool = False
+) -> PropuestaAsiento:
     """
     cuentas: la cuenta de ingreso de cada línea clasificada (por id de línea). Las líneas sin cuenta no entran:
     el asiento no cuadrará y AsientoContable lo dirá. CuentaNoExisteError si falta una cuenta que se necesita.
@@ -130,6 +153,9 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
       de la línea, una partida por tarifa. Las líneas exentas o excluidas no generan partida.
     - INC: en la cuenta del rol "inc" (241010, decisión del contador); si el catálogo no la tiene, sin asiento.
       Otro tributo: sin asiento (el agente no lo contabiliza).
+    - Retenciones informadas (WithholdingTaxTotal): al débito de 170502 (renta), 171004 (IVA) y 171010 (ICA),
+      y el cobro por el total menos las retenciones. En contado siempre; a crédito solo si retenciones_a_credito
+      (RETENCIONES_EN_CREDITO=registrar); si no, el cliente queda por el total y se registran al recaudo.
     - Cargos al pie, anticipos y redondeo: el catálogo no tiene cuenta (decisión del contador): sin asiento.
     """
     bloqueos: list[str] = []
@@ -224,9 +250,26 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
         efectivo=factura.medio_pago == MEDIO_PAGO_EFECTIVO,
         cuenta_ingreso=dominante,
     )
+    retenciones = _Partidas()
+    if factura.retenciones and (factura.condicion_pago is not CondicionPago.CREDITO or retenciones_a_credito):
+        for retencion in factura.retenciones:
+            if not retencion.valor:
+                continue
+            rol = _RETENCIONES.get(retencion.codigo)
+            if rol is None:
+                bloqueos.append(
+                    f"La factura informa una retención con código {retencion.codigo} por {retencion.valor}: el "
+                    "agente no la contabiliza (decisión del contador)."
+                )
+                continue
+            descripcion = f"{rol[1]}{_porcentaje(retencion.porcentaje)}"
+            retenciones.sumar(catalogo.resolver(rol[0]), Naturaleza.DEBITO, retencion.valor, descripcion)
+    if bloqueos:
+        return PropuestaAsiento((), tuple(bloqueos), tuple(avisos))
     debito = _Partidas()
-    debito.sumar(cuenta_cobro, Naturaleza.DEBITO, factura.total_a_pagar, f"Cobro factura {factura.numero}")
-    partidas = debito.partidas() + debito_descuentos.partidas() + credito.partidas()
+    cobro = factura.total_a_pagar - retenciones.total()
+    debito.sumar(cuenta_cobro, Naturaleza.DEBITO, cobro, f"Cobro factura {factura.numero}")
+    partidas = debito.partidas() + retenciones.partidas() + debito_descuentos.partidas() + credito.partidas()
     return PropuestaAsiento(tuple(partidas), tuple(bloqueos), tuple(avisos))
 
 
