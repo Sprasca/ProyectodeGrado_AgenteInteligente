@@ -23,8 +23,8 @@ from agente.application.clasificar_con_nlp import invalidar_catalogo
 from agente.application.recepcion import (
     SUFIJO_MOTIVO,
     ConfiguracionRecepcion,
-    receptor_por_defecto,
 )
+from agente.composicion import receptor_por_defecto
 from agente.config import get_settings
 from agente.domain.enums import TipoNotificacion
 from agente.infrastructure.db.models import (

@@ -9,10 +9,10 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
+from .. import composicion
+from ..application.puertos.usuarios import RepositorioUsuarios
 from ..config import Settings, get_settings
 from ..domain.usuarios import Usuario
-from ..infrastructure.db.session import fabrica_compartida
-from ..infrastructure.db.usuarios import RepositorioUsuarios, RepositorioUsuariosSQL
 
 ALGORITMO = "HS256"
 # HS256 necesita al menos 256 bits de clave: con menos, el token se puede forzar por fuerza bruta.
@@ -70,7 +70,7 @@ _esquema = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
 
 def get_repositorio_usuarios() -> RepositorioUsuarios:
     """Usuarios en PostgreSQL. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioUsuariosSQL(fabrica_compartida())
+    return composicion.repositorio_usuarios()
 
 
 RepoUsuarios = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]

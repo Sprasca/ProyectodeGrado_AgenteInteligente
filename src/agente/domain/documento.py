@@ -7,7 +7,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import PureWindowsPath
+from pathlib import PurePath, PureWindowsPath
 
 from .enums import CanalRecepcion, TipoDocumento
 
@@ -46,3 +46,13 @@ class DocumentoRegistrado:
     transaccion_id: uuid.UUID
     nombre_archivo: str
     canal: CanalRecepcion | None
+
+
+# Tipos de documento que se reciben, por su extensión.
+EXTENSIONES_DOCUMENTO = {".xml": TipoDocumento.XML, ".pdf": TipoDocumento.PDF}
+
+
+def tipo_por_nombre(nombre: str | None) -> TipoDocumento | None:
+    """XML o PDF según la extensión del archivo; None si no es ninguno de los dos."""
+    return EXTENSIONES_DOCUMENTO.get(PurePath(nombre or "").suffix.lower())
+

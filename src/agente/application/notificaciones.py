@@ -12,7 +12,6 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from ..config import Settings
 from ..domain.notificaciones import causa_correo_no_enviado, espera_del_reintento
 from .puertos.correo import (
     Enviador as Enviador,
@@ -77,17 +76,3 @@ class DespachadorCorreos:
         self.notificaciones.marcar_fallo(envio.id, error, None)
         log.error("Correo a %s FALLIDO tras %d intentos: %s", envio.destinatario, intentos, error)
         self.notificaciones.registrar(causa_correo_no_enviado(envio, intentos, error))
-
-
-def despachador_por_defecto(settings: Settings) -> DespachadorCorreos:
-    """Sobre PostgreSQL (DATABASE_URL) y el SMTP de .env. Solo tiene sentido con settings.correo_activo."""
-    from ..infrastructure.db.notificaciones import RepositorioNotificacionesSQL
-    from ..infrastructure.db.session import fabrica_compartida
-    from ..infrastructure.notificaciones.correo import EnviadorSMTP
-
-    return DespachadorCorreos(
-        RepositorioNotificacionesSQL(fabrica_compartida()),
-        EnviadorSMTP(settings),
-        intentos_maximos=settings.correo_intentos,
-        espera_inicial=settings.correo_espera_inicial,
-    )

@@ -29,7 +29,7 @@ from ..domain.notificaciones import (
     causa_exportacion_fallida,
 )
 from ..domain.reportes import EstadoJornada, ReporteDiario, estado_de_jornada
-from ..infrastructure.erp import xml_reporte
+from . import dependencias
 from .puertos.notificaciones import RepositorioNotificaciones
 from .puertos.reportes import GeneradorArchivo, RepositorioReportes
 
@@ -147,11 +147,11 @@ def exportar_reporte(
     RF07: el contador autoriza y en el mismo paso se genera el XML, se valida contra el esquema XSD y el
     reporte pasa a EXPORTADO, todo en una sola transacción de base de datos. Si la generación o la
     validación fallan, el reporte sigue CONSOLIDADO y queda un ERROR en el log (anomalía 4).
-    Sin `generar`, el XML versionado de agente.infrastructure.erp.xml_reporte (validado).
+    Sin `generar`, el XML versionado del ERP (validado), que registra la raíz de composición.
     """
     try:
         reporte = repositorio.exportar(
-            id_reporte, usuario_id=usuario_id, generar=generar or xml_reporte.generar_xml_reporte
+            id_reporte, usuario_id=usuario_id, generar=generar or dependencias.generar_xml_reporte
         )
     except ExportacionFallidaError as exc:
         log.error("ALERTA TÉCNICA: exportación del reporte %s fallida (usuario %s): %s", id_reporte, usuario_id, exc)

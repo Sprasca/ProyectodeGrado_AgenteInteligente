@@ -13,18 +13,23 @@ import time
 from collections.abc import Callable
 
 from ..config import Settings
-from ..infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
-from ..infrastructure.db.conocimiento import RepositorioConocimientoSQL
-from .puertos.conocimiento import ErrorEmbeddings, GeneradorEmbeddings, ResumenIndexacion
+from . import dependencias
+from .puertos.conocimiento import (
+    ErrorEmbeddings,
+    GeneradorEmbeddings,
+    RepositorioConocimiento,
+    ResumenIndexacion,
+)
 from .puertos.errores import RepositorioNoDisponibleError
 
 log = logging.getLogger("agente.conocimiento")
 
 
 def indexar(
-    repositorio: RepositorioConocimientoSQL, generador: GeneradorEmbeddings, settings: Settings, *, forzar=False
+    repositorio: RepositorioConocimiento, generador: GeneradorEmbeddings, settings: Settings, *, forzar=False
 ) -> ResumenIndexacion:
-    resumen = repositorio.indexar(generador, cargar_textos_oficiales(settings.descripciones_puc), forzar=forzar)
+    oficiales = dependencias.textos_oficiales(settings.descripciones_puc)
+    resumen = repositorio.indexar(generador, oficiales, forzar=forzar)
     if resumen.vectorizados:
         log.info(
             "Base de conocimiento: %d fragmento(s) vectorizado(s) con %s (%s); %d al día; %d en total.",
@@ -71,12 +76,10 @@ def precalentar_en_segundo_plano(settings: Settings) -> threading.Thread | None:
     """
     if not settings.precalentar_embeddings:
         return None
-    from ..infrastructure.conocimiento.embeddings import generador_por_defecto
-
     def precalentar() -> None:
         inicio = time.perf_counter()
         try:
-            generador_por_defecto().precalentar()
+            dependencias.generador_embeddings().precalentar()
         except ErrorEmbeddings as exc:
             log.error("No se pudo precalentar el modelo de embeddings: %s", exc)
             return
@@ -85,16 +88,3 @@ def precalentar_en_segundo_plano(settings: Settings) -> threading.Thread | None:
     hilo = threading.Thread(target=precalentar, name="precalentar-embeddings", daemon=True)
     hilo.start()
     return hilo
-
-
-def indexacion_por_defecto(settings: Settings) -> Callable[..., ResumenIndexacion]:
-    """indexar(forzar=False) sobre PostgreSQL (DATABASE_URL) con el modelo de EMBEDDINGS_MODELO."""
-    from ..infrastructure.conocimiento.embeddings import generador_por_defecto
-    from ..infrastructure.db.session import fabrica_compartida
-
-    def indexar_ahora(forzar: bool = False) -> ResumenIndexacion:
-        generador = generador_por_defecto()
-        repositorio = RepositorioConocimientoSQL(fabrica_compartida(), generador.modelo)
-        return indexar(repositorio, generador, settings, forzar=forzar)
-
-    return indexar_ahora

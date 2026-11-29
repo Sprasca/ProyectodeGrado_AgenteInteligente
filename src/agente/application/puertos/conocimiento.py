@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from ...domain.conocimiento import FragmentoRecuperado
+from ...domain.conocimiento import FragmentoRecuperado, TextoOficial
 
 
 class ErrorEmbeddings(Exception):
@@ -30,3 +30,12 @@ class BaseConocimiento(Protocol):
     def buscar(self, vector: Sequence[float], k: int, cuentas: Iterable[str]) -> list[FragmentoRecuperado]:
         """Los k fragmentos más parecidos entre esas cuentas, del más al menos parecido."""
         ...
+
+
+class RepositorioConocimiento(Protocol):
+    def indexar(
+        self, generador: GeneradorEmbeddings, oficiales: dict[str, TextoOficial], *, forzar: bool = False
+    ) -> ResumenIndexacion:
+        """Vectoriza los fragmentos que faltan o cuya huella cambió (con forzar, todos)."""
+        ...
+

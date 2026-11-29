@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import agente.application.clasificar_con_nlp as nlp
+import agente.composicion as composicion
 from agente.application.registrar_documento import LIMITE_MS, clasificar_documento
 from agente.config import get_settings
 from agente.domain.enums import EstadoLinea, TipoDocumento
@@ -211,8 +212,8 @@ def _base_temporal():
     os.environ["DATABASE_URL"] = original.set(database=nombre).render_as_string(hide_password=False)
     get_settings.cache_clear()
     fabrica_compartida.cache_clear()
-    nlp.catalogo_por_defecto.cache_clear()
-    nlp.contexto_por_defecto.cache_clear()
+    composicion.catalogo_por_defecto.cache_clear()
+    composicion.contexto_por_defecto.cache_clear()
     alembic = Config(str(RAIZ / "alembic.ini"))
     alembic.set_main_option("script_location", str(RAIZ / "migrations"))
     command.upgrade(alembic, "head")
@@ -231,8 +232,7 @@ def _base_temporal():
 def simular_cola(n: int) -> int:
     """N facturas sintéticas llegan juntas; un trabajador vacía la cola con las esperas reales de Groq."""
     from agente.application.cola_llm import TrabajadorColaLLM, atender_item, politica_desde
-    from agente.application.conocimiento import indexacion_por_defecto
-    from agente.application.recepcion import procesador_por_defecto
+    from agente.composicion import indexacion_por_defecto, procesador_por_defecto
     from agente.domain.cola_llm import Reintentar
     from agente.infrastructure.db.cola_llm import ColaLLMSQL
     from agente.infrastructure.db.repositorio import sembrar_desde_csv

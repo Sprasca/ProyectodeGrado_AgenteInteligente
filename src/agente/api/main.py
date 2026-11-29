@@ -15,18 +15,22 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, ConfigDict
 
-from ..application.clasificar_con_nlp import (
-    catalogo_por_defecto,
-    invalidar_catalogo,
-    procesar_carpeta,
-)
+from .. import composicion
+from ..application.carpetas import carpeta_permitida
+from ..application.clasificar_con_nlp import catalogo_por_defecto, procesar_carpeta
 from ..application.cola_llm import iniciar_trabajador
 from ..application.conocimiento import precalentar_en_segundo_plano
+from ..application.puertos.catalogo import ReglaGuardada, RepositorioCatalogo
+from ..application.puertos.errores import CuentaNoSembradaError, RepositorioNoDisponibleError
+from ..application.puertos.jornada import RepositorioHorario
+from ..application.puertos.notificaciones import RepositorioNotificaciones
+from ..application.puertos.reportes import RepositorioReportes
+from ..application.puertos.transacciones import RepositorioTransacciones
 from ..application.registrar_documento import clasificar_documento, guardar_documento
 from ..application.reportes import consolidar_reporte, estado_jornada, exportar_reporte
 from ..config import get_settings
 from ..domain.asiento import Partida
-from ..domain.documento import DocumentoOriginal
+from ..domain.documento import DocumentoOriginal, tipo_por_nombre
 from ..domain.enums import (
     CanalRecepcion,
     EstadoReporte,
@@ -60,19 +64,6 @@ from ..domain.errors import (
 from ..domain.jornada import Horario, hora_hhmm
 from ..domain.notificaciones import Notificacion
 from ..domain.puc import CatalogoPUC, ReglaIngreso
-from ..infrastructure.db.catalogo import ReglaGuardada, RepositorioCatalogo, RepositorioCatalogoSQL
-from ..infrastructure.db.jornada import RepositorioHorario, RepositorioHorarioSQL
-from ..infrastructure.db.notificaciones import RepositorioNotificaciones, RepositorioNotificacionesSQL
-from ..infrastructure.db.reportes import RepositorioReportes, RepositorioReportesSQL
-from ..infrastructure.db.session import fabrica_compartida
-from ..infrastructure.db.transacciones import (
-    CuentaNoSembradaError,
-    RepositorioNoDisponibleError,
-    RepositorioSQL,
-    RepositorioTransacciones,
-)
-from ..infrastructure.dian.documentos import tipo_por_nombre
-from ..infrastructure.dian.lector_carpeta import carpeta_permitida
 from .autenticacion import RepoUsuarios, crear_token, validar_secreto
 from .permisos import UsuarioAutorizado, autorizar
 
@@ -117,7 +108,7 @@ Catalogo = Annotated[CatalogoPUC, Depends(get_catalogo)]
 
 def get_repositorio(catalogo: Catalogo) -> RepositorioTransacciones:
     """Repositorio de transacciones. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioSQL(fabrica_compartida(), catalogo)
+    return composicion.repositorio_transacciones(catalogo)
 
 
 Repositorio = Annotated[RepositorioTransacciones, Depends(get_repositorio)]
@@ -125,7 +116,7 @@ Repositorio = Annotated[RepositorioTransacciones, Depends(get_repositorio)]
 
 def get_repositorio_catalogo() -> RepositorioCatalogo:
     """Cuentas y reglas en PostgreSQL. Cada cambio invalida la caché del catálogo de clasificación."""
-    return RepositorioCatalogoSQL(fabrica_compartida(), al_cambiar=invalidar_catalogo)
+    return composicion.repositorio_catalogo()
 
 
 RepoCatalogo = Annotated[RepositorioCatalogo, Depends(get_repositorio_catalogo)]
@@ -133,7 +124,7 @@ RepoCatalogo = Annotated[RepositorioCatalogo, Depends(get_repositorio_catalogo)]
 
 def get_repositorio_reportes() -> RepositorioReportes:
     """Reportes diarios en PostgreSQL. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioReportesSQL(fabrica_compartida())
+    return composicion.repositorio_reportes()
 
 
 RepoReportes = Annotated[RepositorioReportes, Depends(get_repositorio_reportes)]
@@ -141,7 +132,7 @@ RepoReportes = Annotated[RepositorioReportes, Depends(get_repositorio_reportes)]
 
 def get_repositorio_horario() -> RepositorioHorario:
     """Horario de la jornada en PostgreSQL. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioHorarioSQL(fabrica_compartida())
+    return composicion.repositorio_horario()
 
 
 RepoHorario = Annotated[RepositorioHorario, Depends(get_repositorio_horario)]
@@ -149,7 +140,7 @@ RepoHorario = Annotated[RepositorioHorario, Depends(get_repositorio_horario)]
 
 def get_repositorio_notificaciones() -> RepositorioNotificaciones:
     """Notificaciones en PostgreSQL. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioNotificacionesSQL(fabrica_compartida())
+    return composicion.repositorio_notificaciones()
 
 
 RepoNotificaciones = Annotated[RepositorioNotificaciones, Depends(get_repositorio_notificaciones)]

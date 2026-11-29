@@ -4,7 +4,6 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from functools import lru_cache
 from pathlib import Path
 
 from ..config import get_settings
@@ -20,36 +19,23 @@ from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposClasificacion
-from ..infrastructure.db.repositorio import cargar_catalogo_bd
-from ..infrastructure.db.session import fabrica_compartida
-from ..infrastructure.dian.lector_carpeta import leer_carpeta
-from ..infrastructure.llm.groq_cliente import sugerir_cuentas
+from . import dependencias
 from .puertos.conocimiento import BaseConocimiento, ErrorEmbeddings, GeneradorEmbeddings
 from .puertos.errores import RepositorioNoDisponibleError
 from .puertos.llm import Candidata, ConsultaLinea, ErrorLLM, RespuestaLLM
 
 
-@lru_cache
 def catalogo_por_defecto() -> CatalogoPUC:
     """
-    Catálogo con el que se clasifica, según FUENTE_CATALOGO:
-
-    - "bd" (por defecto): cuentas y reglas ACTIVAS desde PostgreSQL, que administra el
-      contador. Sin conexión lanza RepositorioNoDisponibleError (la API responde 503).
-    - "csv": data/puc/*.csv (pruebas unitarias y uso sin base de datos).
-
-    Queda en caché; invalidar_catalogo() la limpia cada vez que cambia una cuenta o regla.
-    Un error no se guarda en caché: la siguiente llamada vuelve a intentar.
+    Catálogo con el que se clasifica, según FUENTE_CATALOGO ("bd": cuentas y reglas activas de PostgreSQL; "csv":
+    data/puc). Lo resuelve la raíz de composición (en caché); invalidar_catalogo() la limpia.
     """
-    settings = get_settings()
-    if settings.fuente_catalogo == "csv":
-        return CatalogoPUC.desde_csv(settings.directorio_puc)
-    return cargar_catalogo_bd(fabrica_compartida())
+    return dependencias.catalogo()
 
 
 def invalidar_catalogo() -> None:
     """La siguiente clasificación vuelve a cargar el catálogo desde su fuente."""
-    catalogo_por_defecto.cache_clear()
+    dependencias.invalidar_catalogo()
 
 
 def recargar_catalogo() -> CatalogoPUC:
@@ -86,31 +72,9 @@ class ContextoNLP:
 MOTIVO_VALIDACION = "sugerencia del agente pendiente de validación del contador"
 
 
-@lru_cache
 def contexto_por_defecto() -> ContextoNLP:
-    """El LLM real (Groq), el modelo de EMBEDDINGS_MODELO y la base de conocimiento según FUENTE_CATALOGO."""
-    from ..infrastructure.conocimiento.embeddings import generador_por_defecto
-    from ..infrastructure.conocimiento.memoria import BaseConocimientoMemoria
-    from ..infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
-    from ..infrastructure.db.conocimiento import RepositorioConocimientoSQL
-
-    settings = get_settings()
-    generador = generador_por_defecto()
-    oficiales = cargar_textos_oficiales(settings.descripciones_puc)
-    if settings.fuente_catalogo == "csv":
-        base: BaseConocimiento = BaseConocimientoMemoria(catalogo_por_defecto(), oficiales, generador)
-    else:
-        base = RepositorioConocimientoSQL(fabrica_compartida(), generador.modelo)
-    return ContextoNLP(
-        generador=generador,
-        base=base,
-        sugeridor=sugerir_cuentas,
-        k=settings.rag_k,
-        similitud_minima=settings.similitud_minima,
-        tope=settings.tope_confianza_llm,
-        aprobacion_automatica=settings.llm_aprobacion_automatica,
-        oficiales=oficiales,
-    )
+    """El LLM real, el modelo de EMBEDDINGS_MODELO y la base de conocimiento (los arma la raíz de composición)."""
+    return dependencias.contexto_nlp()
 
 
 def _fragmentos(recuperados: Sequence[FragmentoRecuperado]) -> list[dict]:
@@ -333,7 +297,7 @@ def procesar_carpeta(
     excluir: Iterable[Path] = (),
 ) -> list[dict]:
     salida: list[dict] = []
-    for item in leer_carpeta(carpeta, recursivo, raiz, excluir):
+    for item in dependencias.leer_carpeta(carpeta, recursivo, raiz, excluir):
         if item.factura is None:
             salida.append({"archivo": item.ruta.name, "error": item.error})
         else:

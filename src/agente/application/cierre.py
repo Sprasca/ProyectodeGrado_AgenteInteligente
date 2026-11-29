@@ -145,16 +145,3 @@ class CierreProgramado:
             log.error(mensaje)
         except Exception:
             log.exception("ALERTA TÉCNICA: %s %s y no se pudo registrar la notificación.", SIN_CIERRE, jornada)
-
-
-def cierre_por_defecto() -> CierreProgramado:
-    """Cierre programado sobre PostgreSQL (DATABASE_URL), con el horario guardado en la base."""
-    from ..infrastructure.db.jornada import RepositorioHorarioSQL
-    from ..infrastructure.db.notificaciones import RepositorioNotificacionesSQL
-    from ..infrastructure.db.reportes import RepositorioReportesSQL
-    from ..infrastructure.db.session import fabrica_compartida
-
-    fabrica = fabrica_compartida()
-    return CierreProgramado(
-        RepositorioReportesSQL(fabrica), RepositorioHorarioSQL(fabrica), RepositorioNotificacionesSQL(fabrica)
-    )

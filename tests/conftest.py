@@ -2,6 +2,7 @@ import os
 
 import pytest  # type: ignore[reportMissingImports]
 
+import agente.composicion  # noqa: F401  (registra las dependencias de la aplicación, como la API y el vigilante)
 from agente.config import get_settings
 from agente.domain.enums import Rol
 from agente.domain.puc import CatalogoPUC

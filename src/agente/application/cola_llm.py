@@ -46,7 +46,7 @@ from ..domain.notificaciones import (
     causa_llm_sin_sugerencia,
 )
 from ..domain.resultado import ResultadoClasificacion
-from ..infrastructure.dian.documentos import leer_documento
+from . import dependencias
 from .clasificar_con_nlp import catalogo_por_defecto, clasificar_sin_sugerencia
 from .puertos.cola_llm import (
     ColaLLM as ColaLLM,
@@ -71,7 +71,8 @@ def sin_sugerencia(item: ItemCola, ahora: datetime, motivo: str, por_pausa: bool
     Sale de la cola EN_ALERTA, sin sugerencia, con el motivo. Aviso técnico al ADMIN: uno por factura si salió
     por sus propios límites; si salió por la pausa, suma en la notificación de la pausa (una sola por causa).
     """
-    resultado = clasificar_sin_sugerencia(leer_documento(item.contenido, item.tipo), catalogo_por_defecto(), motivo)
+    factura = dependencias.leer_documento(item.contenido, item.tipo)
+    resultado = clasificar_sin_sugerencia(factura, catalogo_por_defecto(), motivo)
     resultado = replace(resultado, tiempos=replace(resultado.tiempos, cola_ms=ms_en_cola(item, ahora)))
     log.error("La factura %s salió de la cola del LLM sin sugerencia: %s", item.numero_factura, motivo)
     if por_pausa:
@@ -192,13 +193,6 @@ class TrabajadorColaLLM:
         log.info("Trabajador de la cola del LLM detenido.")
 
 
-def trabajador_por_defecto(settings: Settings | None = None) -> TrabajadorColaLLM:
-    from ..infrastructure.db.cola_llm import ColaLLMSQL
-    from ..infrastructure.db.session import fabrica_compartida
-    from ..infrastructure.llm.groq_cliente import PROVEEDOR
-
-    settings = settings or get_settings()
-    return TrabajadorColaLLM(ColaLLMSQL(fabrica_compartida()), politica_desde(settings, PROVEEDOR))
 
 
 def iniciar_trabajador(settings: Settings | None = None) -> tuple[threading.Thread, threading.Event] | None:
@@ -208,7 +202,7 @@ def iniciar_trabajador(settings: Settings | None = None) -> tuple[threading.Thre
         return None
     detener = threading.Event()
     hilo = threading.Thread(
-        target=trabajador_por_defecto(settings).ejecutar, args=(detener,), name="cola-llm", daemon=True
+        target=dependencias.trabajador_cola_llm(settings).ejecutar, args=(detener,), name="cola-llm", daemon=True
     )
     hilo.start()
     return hilo, detener

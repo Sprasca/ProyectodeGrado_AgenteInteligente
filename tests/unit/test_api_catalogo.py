@@ -9,7 +9,7 @@ from repositorio_catalogo_memoria import RepositorioCatalogoMemoria
 from repositorio_memoria import RepositorioMemoria
 from sqlalchemy.exc import OperationalError
 
-import agente.application.clasificar_con_nlp as aplicacion
+import agente.composicion as aplicacion
 from agente.api.main import app, get_repositorio, get_repositorio_catalogo
 from agente.config import Settings, get_settings
 from agente.domain.enums import Rol

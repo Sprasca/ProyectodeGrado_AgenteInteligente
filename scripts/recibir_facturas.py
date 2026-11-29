@@ -25,15 +25,16 @@ import signal
 import threading
 import time
 
-from agente.application.cierre import cierre_por_defecto
-from agente.application.cola_llm import iniciar_trabajador, trabajador_por_defecto
-from agente.application.conocimiento import (
-    IndexacionPeriodica,
+from agente.application.cola_llm import iniciar_trabajador
+from agente.application.conocimiento import IndexacionPeriodica, precalentar_en_segundo_plano
+from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas
+from agente.composicion import (
+    cierre_por_defecto,
+    despachador_por_defecto,
     indexacion_por_defecto,
-    precalentar_en_segundo_plano,
+    receptor_por_defecto,
+    trabajador_por_defecto,
 )
-from agente.application.notificaciones import despachador_por_defecto
-from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas, receptor_por_defecto
 from agente.config import get_settings
 from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
 
@@ -43,10 +44,9 @@ def construir_receptor(usar_nlp: bool = True) -> ReceptorFacturas:
 
 
 def notificaciones_por_defecto():
-    from agente.infrastructure.db.notificaciones import RepositorioNotificacionesSQL
-    from agente.infrastructure.db.session import fabrica_compartida
+    from agente.composicion import repositorio_notificaciones
 
-    return RepositorioNotificacionesSQL(fabrica_compartida())
+    return repositorio_notificaciones()
 
 
 def main(argv: list[str] | None = None) -> int:

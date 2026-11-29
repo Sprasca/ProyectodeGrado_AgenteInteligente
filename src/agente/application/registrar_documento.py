@@ -15,7 +15,7 @@ from ..domain.documento import DocumentoOriginal
 from ..domain.enums import CanalRecepcion, TipoDocumento
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import ResultadoClasificacion
-from ..infrastructure.dian.documentos import leer_documento
+from . import dependencias
 from .clasificar_con_nlp import clasificar_hibrido
 from .puertos.transacciones import RepositorioTransacciones
 
@@ -44,7 +44,7 @@ def clasificar_documento(
     """
     inicio = time.perf_counter()
     resultado = clasificar_hibrido(
-        leer_documento(contenido, tipo),
+        dependencias.leer_documento(contenido, tipo),
         catalogo,
         usar_nlp=usar_nlp,
         relanzar_llm=relanzar_llm,
