@@ -9,7 +9,13 @@ from pathlib import Path
 
 from ..config import get_settings
 from ..domain.clasificador import clasificar, emparejar_linea
-from ..domain.conocimiento import FragmentoRecuperado, TextoOficial, cuentas_de_ingreso, texto_para_llm
+from ..domain.conocimiento import (
+    FragmentoRecuperado,
+    TextoOficial,
+    cuentas_de_ingreso,
+    texto_oficial_que_corresponde,
+    texto_para_llm,
+)
 from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
@@ -189,13 +195,17 @@ def decidir_lineas_sin_regla(
     }
     decisiones: dict[str, DecisionLinea] = {}
     consultas = []
+
+    def _oficial(codigo: str) -> TextoOficial | None:
+        return texto_oficial_que_corresponde(codigo, catalogo, contexto.oficiales)
+
     for linea in sin_regla:
         if not recuperados[linea.id]:
             motivo = "La base de conocimiento del PUC no tiene cuentas de ingreso indexadas (scripts/indexar_puc.py)."
             decisiones[linea.id] = sin_cuenta(motivo, evidencias[linea.id])
             continue
         candidatas = tuple(
-            Candidata(f.codigo, texto_para_llm(f.codigo, catalogo, contexto.oficiales.get(f.codigo)), f.similitud)
+            Candidata(f.codigo, texto_para_llm(f.codigo, catalogo, _oficial(f.codigo)), f.similitud)
             for f in recuperados[linea.id]
         )
         consultas.append(ConsultaLinea(linea.id, linea.descripcion, candidatas))

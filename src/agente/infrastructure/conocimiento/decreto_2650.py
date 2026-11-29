@@ -285,6 +285,7 @@ COLUMNAS = (
     "dinamica_creditos",
     "dinamica_sin_columna",
     "descripcion_de_la_cuenta",
+    "nombre_de_la_cuenta",
     "notas_vigencia",
     "existe_en_decreto",
     "fuente",
@@ -296,7 +297,9 @@ SEPARADOR_ITEMS = "\n"
 def fila_csv(codigo: str, decreto: Decreto, fecha: str) -> dict[str, str]:
     """
     Una subcuenta (6 u 8 dígitos) no tiene descripción propia: usa la de su cuenta de 4 dígitos y lo indica en
-    descripcion_de_la_cuenta. Si el código o su cuenta no están en el decreto, los campos quedan vacíos.
+    descripcion_de_la_cuenta, con el nombre oficial de esa cuenta en nombre_de_la_cuenta (para decidir si ese
+    texto corresponde a la subcuenta del catálogo). Si el código o su cuenta no están en el decreto, los campos
+    quedan vacíos.
     """
     cuenta = codigo[:4]
     seccion = decreto.secciones.get(cuenta)
@@ -311,6 +314,7 @@ def fila_csv(codigo: str, decreto: Decreto, fecha: str) -> dict[str, str]:
         "dinamica_creditos": SEPARADOR_ITEMS.join(seccion.creditos) if seccion else "",
         "dinamica_sin_columna": SEPARADOR_ITEMS.join(seccion.sin_columna) if seccion else "",
         "descripcion_de_la_cuenta": cuenta if seccion and cuenta != codigo else "",
+        "nombre_de_la_cuenta": decreto.catalogo.get(cuenta, "") if seccion and cuenta != codigo else "",
         "notas_vigencia": SEPARADOR_ITEMS.join(notas),
         "existe_en_decreto": "si" if codigo in decreto.catalogo else "no",
         "fuente": URL_DECRETO,
