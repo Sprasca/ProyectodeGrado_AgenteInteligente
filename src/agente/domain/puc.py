@@ -96,6 +96,9 @@ class CatalogoPUC:
         "clientes_bienes": (("1306", "1305"), ("venta de bienes", "cliente")),
         "clientes_servicios": (("1308", "1305"), ("prestacion de servicios", "cliente")),
         "iva": (("241005", "2408"), ("impuesto al valor", "iva")),
+        # El catálogo del experto separa el IVA por venta de bienes y de servicios.
+        "iva_bienes": (("24100501", "241005", "2408"), ("impuesto al valor", "iva")),
+        "iva_servicios": (("24100502", "241005", "2408"), ("impuesto al valor", "iva")),
     }
 
     def __init__(self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso]) -> None:
@@ -170,8 +173,13 @@ class CatalogoPUC:
             return self.resolver("caja")
         return self.resolver("bancos")
 
-    def cuenta_iva(self) -> str:
-        return self.resolver("iva")
+    def es_ingreso_de_bienes(self, cuenta_ingreso: str) -> bool:
+        """Ingresos 4120 o 4135: venta de bienes. Cualquier otro ingreso: prestación de servicios."""
+        return cuenta_ingreso.startswith(self._PREFIJOS_INGRESO_BIENES)
+
+    def cuenta_iva(self, bienes: bool = True) -> str:
+        """IVA generado por venta de bienes (24100501) o de servicios (24100502), según el catálogo."""
+        return self.resolver("iva_bienes" if bienes else "iva_servicios")
 
     @classmethod
     def desde_csv(cls, directorio: Path) -> CatalogoPUC:

@@ -2,11 +2,11 @@ from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 
-from .asiento import AsientoContable, Partida
-from .asiento_venta import verificar_cuadre
-from .enums import CondicionPago, EstadoLinea, EstadoTransaccion, Naturaleza
+from .asiento import AsientoContable
+from .asiento_venta import armar_asiento, verificar_cuadre
+from .enums import EstadoLinea, EstadoTransaccion
 from .errors import AsientoInvalidoError, CuentaNoExisteError
-from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, MOTIVO_PDF, MOTIVO_SIN_NUMERO, Factura, LineaFactura
+from .factura import MOTIVO_PDF, MOTIVO_SIN_NUMERO, Factura, LineaFactura
 from .puc import CatalogoPUC, ReglaIngreso, palabras
 from .resultado import ClasificacionLinea, DecisionLinea, ResultadoClasificacion
 
@@ -181,58 +181,21 @@ def clasificar(
         motivos.extend(descuadre)
         return en_alerta(confianza, tuple(reglas_aplicadas))
 
-    valor_iva = Decimal("0")
-    for imp in factura.impuestos:
-        if imp.codigo == CODIGO_IVA:
-            valor_iva += imp.valor
-
-    # Cuenta de ingreso dominante (la de mayor valor) orienta clientes bienes vs servicios
-    cuenta_ingreso_ref = max(ingresos_por_cuenta, key=ingresos_por_cuenta.get)  # type: ignore[arg-type]
-
+    cuentas_por_linea = {linea.id_linea: linea.cuenta_ingreso for linea in lineas if linea.cuenta_ingreso}
     try:
-        cuenta_debito = catalogo.cuenta_debito_venta(
-            a_credito=factura.condicion_pago is CondicionPago.CREDITO,
-            efectivo=factura.medio_pago == MEDIO_PAGO_EFECTIVO,
-            cuenta_ingreso=cuenta_ingreso_ref,
-        )
-        cuenta_iva = catalogo.cuenta_iva() if valor_iva > 0 else None
+        propuesta = armar_asiento(factura, catalogo, cuentas_por_linea)
     except CuentaNoExisteError as exc:
         motivos.append(str(exc))
         return en_alerta(confianza, tuple(reglas_aplicadas))
-
-    partidas: list[Partida] = [
-        Partida(
-            cuenta=cuenta_debito,
-            naturaleza=Naturaleza.DEBITO,
-            valor=factura.total_a_pagar,
-            descripcion=f"Cobro factura {factura.numero}",
-        )
-    ]
-
-    for codigo_cuenta, valor in ingresos_por_cuenta.items():
-        partidas.append(
-            Partida(
-                cuenta=codigo_cuenta,
-                naturaleza=Naturaleza.CREDITO,
-                valor=valor,
-                descripcion="Ingreso por venta",
-            )
-        )
-
-    if cuenta_iva is not None and valor_iva > 0:
-        partidas.append(
-            Partida(
-                cuenta=cuenta_iva,
-                naturaleza=Naturaleza.CREDITO,
-                valor=valor_iva,
-                descripcion="IVA generado",
-            )
-        )
+    motivos.extend(propuesta.avisos)
+    if propuesta.bloqueos:
+        motivos.extend(propuesta.bloqueos)
+        return en_alerta(confianza, tuple(reglas_aplicadas))
 
     try:
-        for p in partidas:
+        for p in propuesta.partidas:
             catalogo.obtener(p.cuenta)
-        asiento = AsientoContable(tuple(partidas))
+        asiento = AsientoContable(propuesta.partidas)
     except (CuentaNoExisteError, AsientoInvalidoError) as exc:
         motivos.append(str(exc))
         return en_alerta(confianza, tuple(reglas_aplicadas))
