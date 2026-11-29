@@ -19,89 +19,16 @@ Uso:
     uv run python scripts/recibir_facturas.py --sin-cierre  # vigila sin hacer el cierre diario
 """
 
-import argparse
-import logging
-import signal
-import threading
-import time
+from agente.composicion import cierre_por_defecto
+from agente.interfaces.vigilante import proceso
+from agente.interfaces.vigilante.proceso import construir_receptor, notificaciones_por_defecto
 
-from agente.application.cola_llm import iniciar_trabajador
-from agente.application.conocimiento import IndexacionPeriodica, precalentar_en_segundo_plano
-from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas
-from agente.composicion import (
-    cierre_por_defecto,
-    despachador_por_defecto,
-    indexacion_por_defecto,
-    receptor_por_defecto,
-    trabajador_por_defecto,
-)
-from agente.config import get_settings
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
-
-
-def construir_receptor(usar_nlp: bool = True) -> ReceptorFacturas:
-    return receptor_por_defecto(ConfiguracionRecepcion.desde_settings(get_settings()), usar_nlp)
-
-
-def notificaciones_por_defecto():
-    from agente.composicion import repositorio_notificaciones
-
-    return repositorio_notificaciones()
+__all__ = ["construir_receptor", "main", "notificaciones_por_defecto"]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Recepción automática de facturas desde DIRECTORIO_ENTRADA.")
-    parser.add_argument("--una-vez", action="store_true", help="procesa los archivos pendientes y termina")
-    parser.add_argument("--sin-nlp", action="store_true", help="clasifica solo con reglas (no consulta a Groq)")
-    parser.add_argument("--intervalo", type=float, default=5.0, help="segundos entre revisiones del directorio")
-    parser.add_argument("--sin-cierre", action="store_true", help="no hace el cierre diario programado (HORA_CIERRE)")
-    args = parser.parse_args(argv)
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    receptor = construir_receptor(usar_nlp=not args.sin_nlp)
-
-    if args.una_vez:
-        vigilante = VigilanteEntrada(receptor, intervalo=args.intervalo)
-        vigilante.revisar()
-        procesados = vigilante.atender_cola()
-        logging.getLogger("agente.recepcion").info("Procesados %d archivos pendientes.", procesados)
-        if not args.sin_nlp:
-            atendidas = trabajador_por_defecto().vaciar(time.sleep)
-            logging.getLogger("agente.cola_llm").info("Cola del LLM vacía: %d factura(s) atendida(s).", atendidas)
-        return 0
-
-    tareas = []
-    if not args.sin_cierre:
-        cierre = cierre_por_defecto()
-        logging.getLogger("agente.reportes").info(
-            "Cierre diario programado a la HORA_CIERRE guardada en la base (hora de Colombia)."
-        )
-        tareas.append(cierre.revisar)
-    settings = get_settings()
-    if not args.sin_nlp:
-        precalentar_en_segundo_plano(settings)
-    # La base de conocimiento del PUC se mantiene al día (cuentas, reglas o textos que cambien), cada minuto.
-    tareas.append(IndexacionPeriodica(indexacion_por_defecto(settings), intervalo=60).revisar)
-    if settings.correo_activo:
-        tareas.append(despachador_por_defecto(settings).revisar)
-        logging.getLogger("agente.notificaciones").info(
-            "Notificaciones por correo activas (SMTP %s:%s).", settings.smtp_host, settings.smtp_puerto
-        )
-    vigilante = VigilanteEntrada(
-        receptor, intervalo=args.intervalo, tareas=tareas, notificaciones=notificaciones_por_defecto()
-    )
-    detener = threading.Event()
-    signal.signal(signal.SIGINT, lambda *_: detener.set())
-    signal.signal(signal.SIGTERM, lambda *_: detener.set())
-    trabajador = None if args.sin_nlp else iniciar_trabajador(settings)
-    try:
-        vigilante.ejecutar(detener)
-    finally:
-        if trabajador is not None:
-            hilo, detener_trabajador = trabajador
-            detener_trabajador.set()
-            hilo.join(timeout=15)
-    return 0
+    """El proceso del vigilante (agente.interfaces.vigilante.proceso), con el cierre programado de la composición."""
+    return proceso.main(argv, crear_cierre=cierre_por_defecto)
 
 
 if __name__ == "__main__":

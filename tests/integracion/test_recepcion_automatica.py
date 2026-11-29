@@ -33,7 +33,7 @@ from agente.infrastructure.db.models import (
     NotificacionModel,
     TransaccionModel,
 )
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
+from agente.interfaces.vigilante.vigilante import VigilanteEntrada
 
 pytestmark = pytest.mark.integracion
 

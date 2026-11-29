@@ -21,7 +21,7 @@ from agente.domain.errors import ConsolidacionInconsistenteError
 from agente.domain.jornada import Horario
 from agente.domain.usuarios import Usuario
 from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
+from agente.interfaces.vigilante.vigilante import VigilanteEntrada
 
 # 24 de noviembre de 2026 en Colombia (UTC-5): las 18:00 son las 23:00 UTC.
 CORTE_24 = datetime(2026, 11, 24, 23, 0, tzinfo=UTC)

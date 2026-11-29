@@ -15,7 +15,7 @@ from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFactura
 from agente.domain.enums import ClaseNotificacion, Rol, TipoNotificacion
 from agente.domain.errors import FacturaDuplicadaError
 from agente.domain.usuarios import Usuario
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
+from agente.interfaces.vigilante.vigilante import VigilanteEntrada
 
 ADMIN = Usuario(3, "admin", "Admin", Rol.ADMIN)
 AUXILIAR = Usuario(2, "auxiliar", "Auxiliar", Rol.AUXILIAR)
