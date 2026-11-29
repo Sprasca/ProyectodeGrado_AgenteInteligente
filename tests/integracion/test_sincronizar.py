@@ -7,10 +7,15 @@ nada de la base (ni siquiera las reglas reales que --sincronizar desactivaría).
 import pytest
 from sqlalchemy import select
 
-from agente.domain.enums import AccionHistorial, OrigenRegla
-from agente.domain.puc import CatalogoPUC, ReglaIngreso
-from agente.infrastructure.db.models import HistorialReglaModel, ReglaClasificacionModel
-from agente.infrastructure.db.repositorio import USUARIO_SIEMBRA, cargar_catalogo_bd, sembrar_catalogo
+from agente.domain.enums import AccionHistorial, Naturaleza, OrigenRegla
+from agente.domain.puc import CatalogoPUC, CuentaPUC, ReglaIngreso
+from agente.infrastructure.db.models import CuentaPUCModel, HistorialReglaModel, ReglaClasificacionModel
+from agente.infrastructure.db.repositorio import (
+    USUARIO_SIEMBRA,
+    cargar_catalogo,
+    cargar_catalogo_bd,
+    sembrar_catalogo,
+)
 from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
 
 pytestmark = pytest.mark.integracion
@@ -142,3 +147,83 @@ def test_regla_activa_invalida_503_nombra_la_regla_y_sugiere_sincronizar(fabrica
     assert "1105" in mensaje
     assert "sembrar_puc.py --sincronizar" in mensaje
     assert "/reglas/{codigo}/desactivar" in mensaje
+
+
+# --- cuentas que ya no están en el CSV (Fase 6B) ------------------------------------------------------------
+
+
+@pytest.fixture
+def cuentas_escenario(transaccion_deshecha, aislamiento, catalogo):
+    """
+    - vieja: cuenta "csv" que ya no está en cuentas_ventas.csv (como 241004), con una regla del contador;
+    - del_contador: cuenta creada por la API, que no está en el CSV;
+    - vuelve: cuenta "csv" inactiva que vuelve a estar en el CSV.
+    """
+    sesion = transaccion_deshecha
+    cuentas = {n: aislamiento.cuenta() for n in ("vieja", "del_contador", "vuelve")}
+    sesion.add_all(
+        [
+            CuentaPUCModel(codigo=cuentas["vieja"], nombre="Vieja", naturaleza="CREDITO"),
+            CuentaPUCModel(
+                codigo=cuentas["del_contador"], nombre="Del contador", naturaleza="CREDITO", origen="contador"
+            ),
+            CuentaPUCModel(codigo=cuentas["vuelve"], nombre="Vuelve", naturaleza="CREDITO", activa=False),
+        ]
+    )
+    sesion.flush()
+    regla = aislamiento.codigo()
+    sesion.add(_regla(regla, aislamiento.palabra(), OrigenRegla.CONTADOR, cuenta=cuentas["vieja"]))
+    sesion.flush()
+    en_csv = CatalogoPUC(
+        [*catalogo.cuentas, CuentaPUC(cuentas["vuelve"], "Vuelve", Naturaleza.CREDITO)], list(catalogo.reglas)
+    )
+    return sesion, cuentas, regla, en_csv
+
+
+def _cuenta(sesion, codigo):
+    return sesion.get(CuentaPUCModel, codigo, populate_existing=True)
+
+
+def test_sincronizar_desactiva_las_cuentas_csv_que_ya_no_estan_y_reactiva_las_que_vuelven(cuentas_escenario):
+    sesion, cuentas, _, en_csv = cuentas_escenario
+    resumen = sembrar_catalogo(sesion, en_csv, sincronizar=True)
+    assert cuentas["vieja"] in resumen.cuentas_desactivadas and _cuenta(sesion, cuentas["vieja"]).activa is False
+    assert resumen.cuentas_reactivadas == [cuentas["vuelve"]] and _cuenta(sesion, cuentas["vuelve"]).activa is True
+    # Las del contador nunca: no vienen del CSV.
+    assert cuentas["del_contador"] not in resumen.cuentas_desactivadas
+    assert _cuenta(sesion, cuentas["del_contador"]).activa is True
+    # Todas las cuentas del CSV quedan activas.
+    assert not set(resumen.cuentas_desactivadas) & {c.codigo for c in en_csv.cuentas}
+
+
+def test_sincronizar_desactiva_las_reglas_de_una_cuenta_inactiva_aunque_sean_del_contador(cuentas_escenario):
+    sesion, _, regla, en_csv = cuentas_escenario
+    resumen = sembrar_catalogo(sesion, en_csv, sincronizar=True)
+    assert regla in resumen.reglas_desactivadas
+    assert _fila(sesion, regla).activa is False
+    historial = sesion.scalars(select(HistorialReglaModel).where(HistorialReglaModel.regla_codigo == regla)).all()
+    assert [h.accion for h in historial] == [AccionHistorial.DESACTIVAR.value]
+
+
+def test_una_cuenta_inactiva_no_entra_al_catalogo_pero_no_se_borra(cuentas_escenario):
+    sesion, cuentas, _, en_csv = cuentas_escenario
+    sembrar_catalogo(sesion, en_csv, sincronizar=True)
+    catalogo = cargar_catalogo(sesion)
+    assert not catalogo.existe(cuentas["vieja"])
+    assert catalogo.existe(cuentas["vuelve"]) and catalogo.existe(cuentas["del_contador"])
+    assert _cuenta(sesion, cuentas["vieja"]) is not None  # las transacciones existentes la siguen mostrando
+
+
+def test_sin_sincronizar_no_cambia_ninguna_cuenta(cuentas_escenario):
+    sesion, cuentas, _, en_csv = cuentas_escenario
+    resumen = sembrar_catalogo(sesion, en_csv)
+    assert resumen.cuentas_desactivadas == resumen.cuentas_reactivadas == []
+    assert _cuenta(sesion, cuentas["vieja"]).activa is True
+    assert _cuenta(sesion, cuentas["vuelve"]).activa is False
+
+
+def test_las_cuentas_que_ya_estaban_en_la_base_vienen_de_la_siembra(fabrica_bd):
+    # 0014: las existentes quedan con origen "csv" y activas (luego --sincronizar decide).
+    with fabrica_bd() as sesion:
+        origenes = set(sesion.scalars(select(CuentaPUCModel.origen).distinct()))
+    assert origenes <= {"csv", "contador"}

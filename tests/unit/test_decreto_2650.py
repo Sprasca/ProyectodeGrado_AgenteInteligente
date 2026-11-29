@@ -129,6 +129,7 @@ def test_fila_de_una_subcuenta_usa_la_descripcion_de_su_cuenta_y_lo_indica(decre
         "4135",
         "si",
     )
+    assert fila["nombre_de_la_cuenta"] == "COMERCIO AL POR MAYOR Y AL POR MENOR"
     assert fila["descripcion"].startswith("Registra el valor de los ingresos")
     assert (fila["fuente"], fila["fecha_extraccion"]) == (URL_DECRETO, "2026-11-28")
 
@@ -161,3 +162,7 @@ def test_el_csv_generado_tiene_las_columnas_y_las_cuentas_pedidas():
     assert "ente económico" in filas["4135"]["descripcion"]  # tildes bien codificadas
     assert filas["2408"]["nombre_oficial"] == "IMPUESTO SOBRE LAS VENTAS POR PAGAR"
     assert filas["241005"]["existe_en_decreto"] == "no"
+    assert (filas["171010"]["descripcion_de_la_cuenta"], filas["171010"]["nombre_de_la_cuenta"]) == (
+        "1710",
+        "CARGOS DIFERIDOS",
+    )

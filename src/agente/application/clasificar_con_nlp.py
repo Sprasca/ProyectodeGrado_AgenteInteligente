@@ -9,7 +9,13 @@ from pathlib import Path
 
 from ..config import get_settings
 from ..domain.clasificador import clasificar, emparejar_linea
-from ..domain.conocimiento import FragmentoRecuperado, TextoOficial, cuentas_de_ingreso, texto_para_llm
+from ..domain.conocimiento import (
+    FragmentoRecuperado,
+    TextoOficial,
+    cuentas_de_ingreso,
+    texto_oficial_que_corresponde,
+    texto_para_llm,
+)
 from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
@@ -189,13 +195,17 @@ def decidir_lineas_sin_regla(
     }
     decisiones: dict[str, DecisionLinea] = {}
     consultas = []
+
+    def _oficial(codigo: str) -> TextoOficial | None:
+        return texto_oficial_que_corresponde(codigo, catalogo, contexto.oficiales)
+
     for linea in sin_regla:
         if not recuperados[linea.id]:
             motivo = "La base de conocimiento del PUC no tiene cuentas de ingreso indexadas (scripts/indexar_puc.py)."
             decisiones[linea.id] = sin_cuenta(motivo, evidencias[linea.id])
             continue
         candidatas = tuple(
-            Candidata(f.codigo, texto_para_llm(f.codigo, catalogo, contexto.oficiales.get(f.codigo)), f.similitud)
+            Candidata(f.codigo, texto_para_llm(f.codigo, catalogo, _oficial(f.codigo)), f.similitud)
             for f in recuperados[linea.id]
         )
         consultas.append(ConsultaLinea(linea.id, linea.descripcion, candidatas))
@@ -260,8 +270,15 @@ def clasificar_sin_sugerencia(
         for linea in factura.lineas
         if emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA
     }
-    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    resultado = clasificar(
+        factura, catalogo, umbral, decisiones, settings.metodo_confianza, _retenciones_a_credito(settings)
+    )
     return replace(resultado, tiempos=TiemposClasificacion(_ms(inicio)))
+
+
+def _retenciones_a_credito(settings) -> bool:
+    """RETENCIONES_EN_CREDITO=registrar: las retenciones de una venta a crédito se registran al facturar."""
+    return settings.retenciones_en_credito == "registrar"
 
 
 def clasificar_hibrido(
@@ -285,7 +302,13 @@ def clasificar_hibrido(
     settings = get_settings()
     umbral = umbral if umbral is not None else settings.umbral_confianza
     if usar_nlp and diferir_llm and factura.es_venta and necesita_llm(factura, catalogo):
-        reglas = clasificar(factura, catalogo, umbral, metodo_confianza=settings.metodo_confianza)
+        reglas = clasificar(
+            factura,
+            catalogo,
+            umbral,
+            metodo_confianza=settings.metodo_confianza,
+            retenciones_a_credito=_retenciones_a_credito(settings),
+        )
         return replace(
             reglas,
             asiento=None,
@@ -300,7 +323,9 @@ def clasificar_hibrido(
         decisiones = decidir_lineas_sin_regla(
             factura, catalogo, contexto or contexto_por_defecto(), cronometro, relanzar_llm
         )
-    resultado = clasificar(factura, catalogo, umbral, decisiones, settings.metodo_confianza)
+    resultado = clasificar(
+        factura, catalogo, umbral, decisiones, settings.metodo_confianza, _retenciones_a_credito(settings)
+    )
     tiempos = TiemposClasificacion(_ms(inicio), cronometro.llm_ms, cronometro.embeddings_ms)
     return replace(resultado, tiempos=tiempos)
 

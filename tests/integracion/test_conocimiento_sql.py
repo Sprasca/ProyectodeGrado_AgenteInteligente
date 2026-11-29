@@ -107,3 +107,17 @@ def test_clasificacion_con_rag_sobre_postgresql_y_evidencia_guardada(base, catal
         resultado.tiempos.llm_ms,
         resultado.tiempos.embeddings_ms,
     )
+
+
+def test_una_cuenta_inactiva_pierde_su_fragmento_y_ninguna_busqueda_la_devuelve(base):
+    repo, generador, fabrica = base
+    repo.indexar(generador, OFICIALES)
+    with fabrica() as sesion, sesion.begin():
+        sesion.execute(text("UPDATE cuenta_puc SET activa = false WHERE codigo = '4140'"))
+        sesion.execute(text("UPDATE regla_clasificacion SET activa = false WHERE cuenta_codigo = '4140'"))
+    repo.indexar(generador, OFICIALES)
+    with fabrica() as sesion:
+        assert sesion.get(FragmentoPUCModel, "4140") is None
+        ingreso = cuentas_de_ingreso(cargar_catalogo(sesion))
+    assert "4140" not in ingreso
+    assert all(f.codigo != "4140" for f in repo.buscar(vector_falso("restaurantes y hotelería"), 9, ingreso))

@@ -24,6 +24,7 @@ from ...domain.enums import (
     TipoNotificacion,
 )
 from ...domain.errors import FacturaDuplicadaError, TransaccionNoEncontradaError
+from ...domain.factura import LineaFactura
 from ...domain.jornada import jornada_de
 from ...domain.notificaciones import (
     causa_transaccion_en_alerta,
@@ -187,8 +188,28 @@ class RepositorioTransacciones(Protocol):
         ...
 
 
+def _de_la_factura(linea: LineaFactura | None) -> dict[str, Any]:
+    """Valores de la línea en la factura: descuento y tributos con su tarifa (0 %: exenta; sin IVA: excluida)."""
+    if linea is None:
+        return {}
+    return {
+        "valor": str(linea.valor_linea),
+        "descuento": str(linea.descuento),
+        "impuestos": [
+            {
+                "codigo": i.codigo,
+                "porcentaje": None if i.porcentaje is None else str(i.porcentaje),
+                "base": None if i.base is None else str(i.base),
+                "valor": str(i.valor),
+            }
+            for i in linea.impuestos
+        ],
+    }
+
+
 def detalle_lineas(resultado: ResultadoClasificacion) -> list[dict[str, Any]]:
     """Serializa ResultadoClasificacion.lineas a JSON para la columna detalle_lineas."""
+    de_la_factura = {linea.id: linea for linea in resultado.factura.lineas}
     return [
         {
             "id_linea": linea.id_linea,
@@ -202,6 +223,7 @@ def detalle_lineas(resultado: ResultadoClasificacion) -> list[dict[str, Any]]:
             # RF05 paso 4: fragmentos del PUC consultados, similitud, cuenta elegida y justificación del LLM.
             "evidencia": linea.evidencia,
         }
+        | _de_la_factura(de_la_factura.get(linea.id_linea))
         for linea in resultado.lineas
     ]
 

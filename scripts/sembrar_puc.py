@@ -2,8 +2,10 @@
 
 Sin opciones solo INSERTA las cuentas y reglas que no existan: no sobrescribe lo que
 el contador haya editado en la base. Con --forzar sobrescribe desde los CSV.
-Con --sincronizar desactiva las reglas de origen "csv" que ya no están en
-reglas_ingreso.csv (nunca toca las reglas que creó el contador).
+Con --sincronizar desactiva (no borra) las cuentas de origen "csv" que ya no están en
+cuentas_ventas.csv (y reactiva las que vuelvan), las reglas de origen "csv" que ya no están en
+reglas_ingreso.csv y las reglas de cuentas inactivas. Nunca toca las cuentas ni las reglas que creó
+el contador por la API, salvo una regla suya cuya cuenta quedó inactiva.
 
 Uso:
     uv run python scripts/sembrar_puc.py
@@ -40,6 +42,11 @@ def _informe(resumen: ResumenSiembra, forzar: bool, sincronizar: bool = False) -
         + f"{resumen.omitidas} omitidas.",
     ]
     if sincronizar:
+        for titulo, codigos in (
+            ("Cuentas desactivadas por --sincronizar", resumen.cuentas_desactivadas),
+            ("Cuentas reactivadas por --sincronizar", resumen.cuentas_reactivadas),
+        ):
+            lineas.append(f"{titulo} ({len(codigos)}): {', '.join(codigos) or 'ninguna'}.")
         desactivadas = ", ".join(resumen.reglas_desactivadas) or "ninguna"
         lineas.append(f"Reglas desactivadas por --sincronizar ({len(resumen.reglas_desactivadas)}): {desactivadas}.")
     return "\n".join(lineas)
@@ -55,7 +62,8 @@ def main(argv: list[str] | None = None) -> ResumenSiembra:
     parser.add_argument(
         "--sincronizar",
         action="store_true",
-        help='desactiva las reglas de origen "csv" que ya no están en reglas_ingreso.csv',
+        help='desactiva las cuentas y reglas de origen "csv" que ya no están en los CSV (y las reglas de cuentas '
+        "inactivas)",
     )
     parser.add_argument("--sin-indexar", action="store_true", help="no vectoriza la base de conocimiento del PUC")
     args = parser.parse_args(argv)

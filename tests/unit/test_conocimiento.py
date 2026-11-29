@@ -1,6 +1,7 @@
 """Base de conocimiento del PUC (RF03): fragmentos con texto oficial y reglas, huella, indexación periódica."""
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,12 +10,16 @@ from embeddings_falsos import EmbeddingsFalsos, vector_falso
 from agente.application.conocimiento import IndexacionPeriodica
 from agente.domain.conocimiento import (
     TextoOficial,
+    corresponde_al_decreto,
     cuentas_de_ingreso,
     fragmentos,
     huella,
     items_vigentes,
+    nombres_coinciden,
     similitud_coseno,
     texto_fragmento,
+    texto_oficial_que_corresponde,
+    texto_para_llm,
 )
 from agente.infrastructure.conocimiento.embeddings import DIMENSIONES, ErrorEmbeddings
 from agente.infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
@@ -147,3 +152,73 @@ def test_las_pruebas_nunca_precalientan_el_modelo_real():
     from agente.config import get_settings
 
     assert get_settings().precalentar_embeddings is False
+
+
+# --- ¿El texto del decreto corresponde a la cuenta del catálogo del experto? ---------------------------------
+
+
+def _oficiales_del_repositorio():
+    return cargar_textos_oficiales(RAIZ / "data" / "puc" / "descripciones_puc.csv")
+
+
+@pytest.mark.parametrize(
+    ("catalogo_", "oficial", "coinciden"),
+    [
+        ("COMERCIO AL POR MAYOR", "COMERCIO AL POR MAYOR Y AL POR MENOR", True),
+        ("MERCADERIAS", "MERCANCIAS NO FABRICADAS POR LA EMPRESA", True),  # mismas 5 primeras letras
+        ("SERVICIOS VARIOS", "DIVIDENDOS Y PARTICIPACIONES", False),
+        ("Otros productos", "PRODUCTOS EXTRAIDOS Y/O PROCESADOS", False),  # la mitad no basta: debe ser más
+        ("Caja", "", False),
+    ],
+)
+def test_comparacion_de_nombres(catalogo_, oficial, coinciden):
+    assert nombres_coinciden(catalogo_, oficial) is coinciden
+
+
+def test_cuentas_cuyo_texto_del_decreto_no_corresponde_al_catalogo_del_experto(catalogo):
+    oficiales = _oficiales_del_repositorio()
+    con_texto = [c.codigo for c in catalogo.cuentas if c.codigo in oficiales and oficiales[c.codigo].descripcion]
+    no_corresponden = [c for c in con_texto if not corresponde_al_decreto(c, catalogo, oficiales)]
+    # La lista que revisó el contador (Fase 6B). 1110 corresponde por la excepción de correspondencia_decreto.csv,
+    # y con ella sus subcuentas 111006 y 111011; 111005 no, porque su nombre oficial es MONEDA NACIONAL.
+    assert sorted(no_corresponden) == sorted(
+        ["111005", "143010", "170502", "171004", "171010", "290505", "290510", "4215", "421505", "421508", "530530"]
+    )
+    assert all(corresponde_al_decreto(c, catalogo, oficiales) for c in ("1110", "111006", "111011", "4135", "1435"))
+
+
+def test_sin_la_excepcion_1110_no_corresponde_y_arrastra_a_sus_subcuentas(catalogo):
+    oficiales = {c: replace(o, corresponde=None) for c, o in _oficiales_del_repositorio().items()}
+    assert not any(corresponde_al_decreto(c, catalogo, oficiales) for c in ("1110", "111006", "111011"))
+
+
+@pytest.mark.parametrize("codigo", ["4215", "421505", "421508", "171004", "530530"])
+def test_el_fragmento_de_una_cuenta_que_no_corresponde_lleva_solo_el_catalogo_y_sus_reglas(catalogo, codigo):
+    oficiales = _oficiales_del_repositorio()
+    (fragmento,) = [f for f in fragmentos(catalogo, oficiales) if f.codigo == codigo]
+    nombre = catalogo.obtener(codigo).nombre
+    assert fragmento.texto.splitlines()[0] == f"Cuenta {codigo}: {nombre}."
+    assert "Descripción" not in fragmento.texto and "Dinámica" not in fragmento.texto
+    assert oficiales[codigo].descripcion not in fragmento.texto
+    assert texto_para_llm(codigo, catalogo, texto_oficial_que_corresponde(codigo, catalogo, oficiales)) == (
+        f"Cuenta {codigo}: {nombre}."
+    )
+
+
+def test_el_fragmento_de_una_cuenta_que_corresponde_conserva_el_texto_del_decreto(catalogo):
+    oficiales = _oficiales_del_repositorio()
+    (fragmento,) = [f for f in fragmentos(catalogo, oficiales) if f.codigo == "4135"]
+    assert fragmento.texto.startswith("Cuenta 4135: COMERCIO AL POR MAYOR Y AL POR MENOR.")
+    assert oficiales["4135"].descripcion in fragmento.texto
+
+
+def test_las_excepciones_se_leen_junto_a_las_descripciones(tmp_path):
+    (tmp_path / "descripciones_puc.csv").write_text(
+        "codigo,nombre_oficial,descripcion,existe_en_decreto\n1110,BANCOS,Depósitos.,si\n4215,DIVIDENDOS,x,si\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "correspondencia_decreto.csv").write_text(
+        "codigo,corresponde,motivo\n1110,si,mismo significado\n4215,no,otro significado\n", encoding="utf-8"
+    )
+    oficiales = cargar_textos_oficiales(tmp_path / "descripciones_puc.csv")
+    assert (oficiales["1110"].corresponde, oficiales["4215"].corresponde) == (True, False)

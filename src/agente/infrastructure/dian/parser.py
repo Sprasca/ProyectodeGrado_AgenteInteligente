@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 
 from ...domain.enums import CondicionPago
 from ...domain.errors import ErrorDeDominio
-from ...domain.factura import Factura, Impuesto, LineaFactura, Tercero, numero_provisional
+from ...domain.factura import AjusteValor, Factura, Impuesto, LineaFactura, Tercero, numero_provisional
 
 # Namespaces habituales en UBL 2.1 Colombia
 NS = {
@@ -69,6 +69,38 @@ def _tercero(nodo: ET.Element | None) -> Tercero:
         nodo, "cac:PartyName/cbc:Name"
     )
     return Tercero(nit=nit, nombre=nombre)
+
+
+def _impuestos(nodo: ET.Element, total: str) -> list[Impuesto]:
+    """Los TaxSubtotal de cada `total` (cac:TaxTotal o cac:WithholdingTaxTotal) hijo directo de `nodo`."""
+    impuestos: list[Impuesto] = []
+    for tax_total in nodo.findall(total, NS):
+        for sub in tax_total.findall("cac:TaxSubtotal", NS):
+            codigo = _texto(sub, "cac:TaxCategory/cac:TaxScheme/cbc:ID") or "01"
+            porcentaje_raw = _texto(sub, "cac:TaxCategory/cbc:Percent")
+            base_raw = _texto(sub, "cbc:TaxableAmount")
+            impuestos.append(
+                Impuesto(
+                    codigo=codigo,
+                    valor=_decimal(sub, "cbc:TaxAmount"),
+                    porcentaje=Decimal(porcentaje_raw) if porcentaje_raw else None,
+                    base=_decimal(sub, "cbc:TaxableAmount") if base_raw else None,
+                )
+            )
+    return impuestos
+
+
+def _ajustes(nodo: ET.Element) -> tuple[AjusteValor, ...]:
+    """Los cac:AllowanceCharge hijos directos de `nodo` (la línea o el Invoice)."""
+    return tuple(
+        AjusteValor(
+            es_cargo=_texto(ajuste, "cbc:ChargeIndicator").lower() == "true",
+            valor=_decimal(ajuste, "cbc:Amount"),
+            motivo=_texto(ajuste, "cbc:AllowanceChargeReason"),
+            codigo_motivo=_texto(ajuste, "cbc:AllowanceChargeReasonCode"),
+        )
+        for ajuste in nodo.findall("cac:AllowanceCharge", NS)
+    )
 
 
 def extraer_invoice(raiz: ET.Element) -> ET.Element:
@@ -152,6 +184,8 @@ def parsear_xml(contenido: str | bytes) -> Factura:
                 descripcion=desc,
                 cantidad=cantidad,
                 valor_linea=valor,
+                ajustes=_ajustes(linea_nodo),
+                impuestos=tuple(_impuestos(linea_nodo, "cac:TaxTotal")),
             )
         )
 
@@ -166,15 +200,9 @@ def parsear_xml(contenido: str | bytes) -> Factura:
             )
         )
 
-    # Impuestos
-    impuestos: list[Impuesto] = []
-    for tax_total in inv.findall("cac:TaxTotal", NS):
-        for sub in tax_total.findall("cac:TaxSubtotal", NS):
-            codigo = _texto(sub, "cac:TaxCategory/cac:TaxScheme/cbc:ID") or "01"
-            valor = _decimal(sub, "cbc:TaxAmount")
-            porcentaje_raw = _texto(sub, "cac:TaxCategory/cbc:Percent")
-            porcentaje = Decimal(porcentaje_raw) if porcentaje_raw else None
-            impuestos.append(Impuesto(codigo=codigo, valor=valor, porcentaje=porcentaje))
+    # Impuestos de la factura (TaxTotal) y retenciones informadas (WithholdingTaxTotal)
+    impuestos = _impuestos(inv, "cac:TaxTotal")
+    retenciones = _impuestos(inv, "cac:WithholdingTaxTotal")
 
     monetary = inv.find("cac:LegalMonetaryTotal", NS)
     subtotal = _decimal(monetary, "cbc:LineExtensionAmount")
@@ -183,6 +211,8 @@ def parsear_xml(contenido: str | bytes) -> Factura:
     base = _decimal(monetary, "cbc:TaxExclusiveAmount")
     total_con_imp = _decimal(monetary, "cbc:TaxInclusiveAmount")
     total_pagar = _decimal(monetary, "cbc:PayableAmount")
+    redondeo = _decimal(monetary, "cbc:PayableRoundingAmount")
+    anticipo = _decimal(monetary, "cbc:PrepaidAmount")
 
     # Completar totales a partir de las líneas si vienen en cero
     if subtotal == 0 and lineas:
@@ -214,4 +244,8 @@ def parsear_xml(contenido: str | bytes) -> Factura:
         total_a_pagar=total_pagar,
         extras={"origen": "xml", "completo": "true"},
         cufe=cufe,
+        ajustes_pie=_ajustes(inv),
+        retenciones=tuple(retenciones),
+        redondeo=redondeo,
+        anticipo=anticipo,
     )

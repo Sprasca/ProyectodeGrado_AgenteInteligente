@@ -184,7 +184,8 @@ class RepositorioCatalogoSQL:
 
     @staticmethod
     def _cuentas(sesion: Session) -> list[CuentaPUC]:
-        return [_a_cuenta(f) for f in sesion.scalars(select(CuentaPUCModel))]
+        """Las activas: una regla nueva o editada no puede usar una cuenta inactiva."""
+        return [_a_cuenta(f) for f in sesion.scalars(select(CuentaPUCModel).where(CuentaPUCModel.activa))]
 
     @staticmethod
     def _fila_regla(sesion: Session, codigo: str) -> ReglaClasificacionModel:
@@ -198,8 +199,11 @@ class RepositorioCatalogoSQL:
     # --- cuentas ------------------------------------------------------------------------
 
     def listar_cuentas(self) -> list[CuentaPUC]:
+        """El catálogo vigente: solo las cuentas activas."""
         with self._transaccion() as sesion:
-            consulta = select(CuentaPUCModel).order_by(CuentaPUCModel.codigo.collate("C"))
+            consulta = (
+                select(CuentaPUCModel).where(CuentaPUCModel.activa).order_by(CuentaPUCModel.codigo.collate("C"))
+            )
             return [_a_cuenta(f) for f in sesion.scalars(consulta)]
 
     def crear_cuenta(self, codigo: str, nombre: str, naturaleza: Naturaleza) -> CuentaPUC:
@@ -209,9 +213,20 @@ class RepositorioCatalogoSQL:
         duplicada = CuentaDuplicadaError(f"Ya existe una cuenta con el código {codigo}.")
         try:
             with self._transaccion() as sesion:
-                if sesion.get(CuentaPUCModel, codigo) is not None:
+                existente = sesion.get(CuentaPUCModel, codigo)
+                if existente is not None and not existente.activa:
+                    raise CuentaDuplicadaError(
+                        f"Ya existe una cuenta con el código {codigo}, inactiva porque no está en "
+                        "data/puc/cuentas_ventas.csv. Para usarla de nuevo, agréguela al CSV y ejecute "
+                        "scripts/sembrar_puc.py --sincronizar."
+                    )
+                if existente is not None:
                     raise duplicada
-                sesion.add(CuentaPUCModel(codigo=codigo, nombre=nombre, naturaleza=naturaleza.value))
+                sesion.add(
+                    CuentaPUCModel(
+                        codigo=codigo, nombre=nombre, naturaleza=naturaleza.value, origen=OrigenRegla.CONTADOR.value
+                    )
+                )
         except IntegrityError as exc:
             if getattr(exc.orig, "sqlstate", None) == _VIOLACION_UNICA:
                 raise duplicada from exc

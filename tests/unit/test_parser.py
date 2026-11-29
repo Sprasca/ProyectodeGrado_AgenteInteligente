@@ -99,3 +99,91 @@ def test_cbc_uuid_vacio_es_none():
     )
     assert parsear_xml(xml).cufe is None
 
+
+# --- Fase 6B: descuentos, cargos, impuestos por línea, retenciones, redondeo -------------------------------
+
+FASE_6B = FIXTURES / "fase6b"
+
+
+def _6b(nombre):
+    return parsear_xml((FASE_6B / nombre).read_bytes())
+
+
+def test_lee_el_descuento_de_la_linea_y_su_impuesto():
+    f = _6b("a_descuento_linea.xml")
+    (linea,) = f.lineas
+    assert linea.valor_linea == Decimal("90000.00")  # LineExtensionAmount: ya neto del descuento
+    (ajuste,) = linea.ajustes
+    assert (ajuste.es_cargo, ajuste.valor, ajuste.motivo) == (False, Decimal("10000.00"), "Descuento comercial")
+    assert not ajuste.condicionado
+    assert linea.descuento == Decimal("10000.00")
+    (iva,) = linea.impuestos
+    assert (iva.codigo, iva.valor, iva.porcentaje, iva.base) == (
+        "01",
+        Decimal("17100.00"),
+        Decimal("19.00"),
+        Decimal("90000.00"),
+    )
+
+
+def test_lee_el_descuento_al_pie():
+    f = _6b("b_descuento_pie.xml")
+    (ajuste,) = f.ajustes_pie
+    assert (ajuste.es_cargo, ajuste.valor) == (False, Decimal("5000.00"))
+    assert not ajuste.condicionado  # "no condicionado"
+    assert f.descuento_global == Decimal("5000.00")
+    assert f.total_a_pagar == Decimal("233000.00")
+
+
+def test_lee_varias_tarifas_de_iva_y_la_linea_exenta():
+    f = _6b("c_iva_tarifas.xml")
+    assert [(i.porcentaje, i.valor) for i in f.impuestos] == [
+        (Decimal("19.00"), Decimal("19000.00")),
+        (Decimal("5.00"), Decimal("10000.00")),
+        (Decimal("0.00"), Decimal("0.00")),
+    ]
+    assert [linea.impuestos[0].porcentaje for linea in f.lineas] == [Decimal("19.00"), Decimal("5.00"), Decimal("0.00")]
+
+
+def test_lee_las_retenciones_informadas():
+    f = _6b("f_retenciones_contado.xml")
+    assert [(r.codigo, r.valor, r.base) for r in f.retenciones] == [
+        ("06", Decimal("40000.00"), Decimal("1000000.00")),
+        ("05", Decimal("28500.00"), Decimal("190000.00")),
+        ("07", Decimal("9660.00"), Decimal("1000000.00")),
+    ]
+    assert f.total_a_pagar == Decimal("1190000.00")  # PayableAmount no descuenta las retenciones
+    assert f.condicion_pago is CondicionPago.CONTADO
+    assert _6b("g_retenciones_credito.xml").condicion_pago is CondicionPago.CREDITO
+
+
+def test_lee_el_redondeo_y_el_inc():
+    f = _6b("h_redondeo.xml")
+    assert (f.redondeo, f.total_con_impuestos, f.total_a_pagar) == (
+        Decimal("4.00"),
+        Decimal("9996.00"),
+        Decimal("10000.00"),
+    )
+    assert [(i.codigo, i.valor) for i in _6b("e_inc.xml").impuestos] == [("04", Decimal("8000.00"))]
+
+
+def test_sin_estos_elementos_quedan_vacios():
+    f = parsear_xml((FIXTURES / "factura_comercio_contado.xml").read_bytes())
+    assert (f.ajustes_pie, f.retenciones, f.redondeo, f.anticipo) == ((), (), Decimal("0"), Decimal("0"))
+    assert (f.lineas[0].ajustes, f.lineas[0].impuestos) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("motivo", "condicionado"),
+    [
+        ("Descuento comercial", False),
+        ("Descuento no condicionado", False),
+        ("Descuento condicionado al volumen", True),
+        ("Descuento por pronto pago", True),
+    ],
+)
+def test_reconoce_el_descuento_condicionado_por_su_motivo(motivo, condicionado):
+    from agente.domain.factura import AjusteValor
+
+    assert AjusteValor(False, Decimal("1"), motivo).condicionado is condicionado
+    assert AjusteValor(True, Decimal("1"), motivo).condicionado is False  # un cargo nunca

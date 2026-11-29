@@ -87,14 +87,27 @@ class CatalogoPUC:
     """Catálogo en memoria alimentado por CSV (o BD). Fuente de verdad: data/puc/."""
 
     # Preferencias de resolución cuando el contador renumera cuentas.
-    # Se prueban en orden; si ninguno existe, se busca por fragmentos del nombre.
+    # Se prueban en orden; si ninguno existe, se busca por fragmentos del nombre. El catálogo solo trae las
+    # cuentas activas (cargar_catalogo): una cuenta inactiva nunca se elige.
     _PREFERENCIAS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         "caja": (("1105",), ("caja",)),
         "bancos": (("1110",), ("deposito", "banco", "financiera", "cooperativa")),
         "clientes": (("1306", "1308", "1305"), ("cliente", "venta de bienes", "prestacion de servicios")),
         "clientes_bienes": (("1306", "1305"), ("venta de bienes", "cliente")),
         "clientes_servicios": (("1308", "1305"), ("prestacion de servicios", "cliente")),
-        "iva": (("241004", "241005", "2408", "2410"), ("impuesto al valor", "iva")),
+        "iva": (("241005", "2408"), ("impuesto al valor", "iva")),
+        # El catálogo del experto separa el IVA por venta de bienes y de servicios.
+        "iva_bienes": (("24100501", "241005", "2408"), ("impuesto al valor", "iva")),
+        "iva_servicios": (("24100502", "241005", "2408"), ("impuesto al valor", "iva")),
+        # Impuesto nacional al consumo: el catálogo del experto no tiene cuenta (decisión del contador; propuesta
+        # 241010). Mientras no exista, una factura con INC queda EN_ALERTA sin asiento.
+        "inc": (("241010",), ("impuesto nacional al consumo", "impoconsumo")),
+        # Retenciones que el cliente practicó (anticipos de impuestos a favor). Entre paréntesis, las del decreto.
+        "retencion_fuente": (("170502", "135515"), ("retencion en la fuente",)),
+        "retencion_iva": (("171004", "135517"), ("impuesto a las ventas retenido", "iva retenido")),
+        "retencion_ica": (("171010", "135518"), ("industria y comercio retenido", "ica retenido")),
+        # Descuento comercial en la factura (venta de bienes).
+        "descuentos_ventas": (("4175",), ("rebajas y descuentos en venta", "devoluciones en ventas")),
     }
 
     def __init__(self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso]) -> None:
@@ -169,8 +182,13 @@ class CatalogoPUC:
             return self.resolver("caja")
         return self.resolver("bancos")
 
-    def cuenta_iva(self) -> str:
-        return self.resolver("iva")
+    def es_ingreso_de_bienes(self, cuenta_ingreso: str) -> bool:
+        """Ingresos 4120 o 4135: venta de bienes. Cualquier otro ingreso: prestación de servicios."""
+        return cuenta_ingreso.startswith(self._PREFIJOS_INGRESO_BIENES)
+
+    def cuenta_iva(self, bienes: bool = True) -> str:
+        """IVA generado por venta de bienes (24100501) o de servicios (24100502), según el catálogo."""
+        return self.resolver("iva_bienes" if bienes else "iva_servicios")
 
     @classmethod
     def desde_csv(cls, directorio: Path) -> CatalogoPUC:

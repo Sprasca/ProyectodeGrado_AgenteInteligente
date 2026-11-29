@@ -5,6 +5,11 @@ descripción y la dinámica del Decreto 2650 (data/puc/descripciones_puc.csv, ex
 más el nombre en el catálogo y las descripciones y palabras clave de las reglas activas de esa cuenta (lo que
 mantiene el contador). Nada se redacta. Si una cuenta no tiene texto oficial, el fragmento lleva lo demás.
 
+El catálogo es el del experto contable y no corresponde en su totalidad al Decreto 2650: una cuenta cuyo
+código existe en el decreto con otro significado (4215 "Servicios varios" frente a "Dividendos y
+participaciones") no usa el texto del decreto, solo su nombre del catálogo y sus reglas. Ver
+texto_oficial_que_corresponde.
+
 De la dinámica se excluyen los ítems sobre ajustes por inflación: el artículo 7 del Decreto 1536 de 2007 derogó
 la reexpresión de cifras por ajustes integrales por inflación (nota de vigencia en el CSV). El CSV conserva el
 texto completo; solo cambia lo que se indexa.
@@ -17,10 +22,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from .puc import CatalogoPUC
+from .puc import CatalogoPUC, palabras
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,9 @@ class TextoOficial:
     dinamica_creditos: str
     dinamica_sin_columna: str = ""
     descripcion_de_la_cuenta: str = ""  # la descripción es de su cuenta de 4 dígitos
+    existe_en_decreto: bool = True
+    nombre_de_la_cuenta: str = ""  # nombre oficial de la cuenta de 4 dígitos (si la descripción es de ella)
+    corresponde: bool | None = None  # excepción de data/puc/correspondencia_decreto.csv (None: automático)
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,55 @@ def _items(texto: str) -> str:
     return "; ".join(items_vigentes(texto))
 
 
+# Palabras que no cuentan al comparar nombres ("y/o" se divide en "y" y "o").
+_VACIAS = frozenset({"a", "al", "de", "del", "e", "el", "en", "la", "las", "los", "o", "por", "u", "y", "no", "db"})
+
+
+def _raices(nombre: str) -> set[str]:
+    """Las palabras significativas, por sus 5 primeras letras ("mercaderías" y "mercancías" coinciden)."""
+    return {p[:5] for p in palabras(nombre) if p not in _VACIAS}
+
+
+def nombres_coinciden(nombre_catalogo: str, nombre_oficial: str) -> bool:
+    """Comparten MÁS de la mitad de las palabras significativas del nombre más corto."""
+    a, b = _raices(nombre_catalogo), _raices(nombre_oficial)
+    if not a or not b:
+        return False
+    return len(a & b) / min(len(a), len(b)) > 0.5
+
+
+def corresponde_al_decreto(codigo: str, catalogo: CatalogoPUC, oficiales: Mapping[str, TextoOficial]) -> bool:
+    """
+    ¿El texto del decreto de esta cuenta habla de lo mismo que la cuenta del catálogo del experto?
+
+    1. Una excepción de data/puc/correspondencia_decreto.csv decide (la revisó el contador).
+    2. Si el código existe en el decreto: su nombre del catálogo y el oficial deben coincidir.
+    3. Si la descripción es de su cuenta de 4 dígitos: esa cuenta también debe corresponder (si está en el
+       catálogo, con su propio nombre; si no, se compara el nombre de la subcuenta con el de esa cuenta).
+    """
+    oficial = oficiales.get(codigo)
+    if oficial is None or not catalogo.existe(codigo):
+        return False
+    if oficial.corresponde is not None:
+        return oficial.corresponde
+    nombre = catalogo.obtener(codigo).nombre
+    if oficial.existe_en_decreto and not nombres_coinciden(nombre, oficial.nombre_oficial):
+        return False
+    padre = oficial.descripcion_de_la_cuenta
+    if not padre:
+        return oficial.existe_en_decreto
+    if catalogo.existe(padre):
+        return corresponde_al_decreto(padre, catalogo, oficiales)
+    return oficial.existe_en_decreto or nombres_coinciden(nombre, oficial.nombre_de_la_cuenta)
+
+
+def texto_oficial_que_corresponde(
+    codigo: str, catalogo: CatalogoPUC, oficiales: Mapping[str, TextoOficial]
+) -> TextoOficial | None:
+    """El texto del decreto de la cuenta, o None si no le corresponde (el fragmento lleva solo el catálogo)."""
+    return oficiales.get(codigo) if corresponde_al_decreto(codigo, catalogo, oficiales) else None
+
+
 def texto_fragmento(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | None) -> str:
     cuenta = catalogo.obtener(codigo)
     partes = [f"Cuenta {codigo}: {oficial.nombre_oficial if oficial and oficial.nombre_oficial else cuenta.nombre}."]
@@ -108,12 +165,13 @@ def texto_para_llm(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | N
     return texto
 
 
-def fragmentos(catalogo: CatalogoPUC, oficiales: dict[str, TextoOficial]) -> list[FragmentoPUC]:
-    """Uno por cuenta del catálogo, en orden de código."""
-    return [
-        FragmentoPUC(c.codigo, texto_fragmento(c.codigo, catalogo, oficiales.get(c.codigo)))
-        for c in sorted(catalogo.cuentas, key=lambda c: c.codigo)
-    ]
+def fragmentos(catalogo: CatalogoPUC, oficiales: Mapping[str, TextoOficial]) -> list[FragmentoPUC]:
+    """Uno por cuenta del catálogo, en orden de código (con el texto del decreto solo si le corresponde)."""
+    def fragmento(codigo: str) -> FragmentoPUC:
+        oficial = texto_oficial_que_corresponde(codigo, catalogo, oficiales)
+        return FragmentoPUC(codigo, texto_fragmento(codigo, catalogo, oficial))
+
+    return [fragmento(codigo) for codigo in sorted(c.codigo for c in catalogo.cuentas)]
 
 
 def huella(texto: str, modelo: str) -> str:

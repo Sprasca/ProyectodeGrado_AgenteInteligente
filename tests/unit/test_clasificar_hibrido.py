@@ -247,3 +247,15 @@ def test_al_llm_solo_va_codigo_nombre_y_descripcion_y_la_evidencia_guarda_el_fra
     (fragmento,) = [f for f in r.lineas[0].evidencia["fragmentos"] if f["cuenta"] == "4145"]
     assert "Dinámica, créditos: a Por el valor de los ingresos por transporte." in fragmento["texto"]
     assert "Regla " in fragmento["texto"] or "Dinámica" in fragmento["texto"]
+
+
+def test_al_llm_no_va_el_texto_del_decreto_de_una_cuenta_que_no_le_corresponde(catalogo, contexto):
+    # 4215 es "SERVICIOS VARIOS" en el catálogo del experto y "DIVIDENDOS Y PARTICIPACIONES" en el decreto.
+    oficial = TextoOficial("4215", "DIVIDENDOS Y PARTICIPACIONES", "Registra los dividendos recibidos.", "", "")
+    llm = LLMFalso({"1": {"cuenta": "4145", "confianza": 0.9}})
+    r = _clasificar(catalogo, contexto(llm, k=9, oficiales={"4215": oficial}), (SIN_REGLA,))
+    ((consulta,),) = llm.consultas
+    (candidata,) = [c for c in consulta.candidatas if c.codigo == "4215"]
+    assert candidata.texto == "Cuenta 4215: SERVICIOS VARIOS."
+    (fragmento,) = [f for f in r.lineas[0].evidencia["fragmentos"] if f["cuenta"] == "4215"]
+    assert "DIVIDENDOS" not in fragmento["texto"] and "dividendos" not in fragmento["texto"]

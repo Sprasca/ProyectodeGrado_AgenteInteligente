@@ -36,10 +36,16 @@ class Base(DeclarativeBase):
 
 class CuentaPUCModel(Base):
     __tablename__ = "cuenta_puc"
+    __table_args__ = (CheckConstraint("origen IN ('csv', 'contador')", name="ck_cuenta_puc_origen"),)
 
     codigo: Mapped[str] = mapped_column(String(10), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(200))
     naturaleza: Mapped[str] = mapped_column(String(10))
+    # Inactiva: ya no está en el catálogo del experto (--sincronizar). Las transacciones existentes la siguen
+    # mostrando; ninguna transacción nueva, regla ni fragmento la usa.
+    activa: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # "csv": la sembró sembrar_puc.py; "contador": la creó el contador por la API (--sincronizar no la toca).
+    origen: Mapped[str] = mapped_column(String(10), server_default=text("'csv'"))
 
 
 class FragmentoPUCModel(Base):
