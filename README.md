@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 6B (descuentos, impuestos y retenciones en el asiento) En Pruebas
+## Estado: Fase 7A (arquitectura limpia, sin cambios de comportamiento) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -24,9 +24,72 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Clasificación inteligente (RF03): base de conocimiento del PUC con el texto oficial del Decreto 2650, embeddings locales y pgvector, LLM entre las cuentas recuperadas, evidencia, confianza y tiempos | Listo, con pruebas unitarias y de integración; calibración provisional |
 | Reporte diario: horario de la jornada, reportes parciales y de cierre, cierre programado (RF06), exportación a XML validado con XSD (RF07), anulación | Listo, con pruebas unitarias y de integración |
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
+| Arquitectura limpia: puertos de la aplicación, raíz de composición, API por routers, vigilante como adaptador de entrada y reglas de dependencia verificadas con import-linter (ver *Arquitectura*) | Listo, con las mismas pruebas de antes |
 | Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
 > El catálogo de `data/puc/` es una **semilla** de cuentas de ingresos por ventas, **definida por el experto contable** del proyecto. **No corresponde en su totalidad al Decreto 2650 de 1993**: varias cuentas no existen en el decreto y otras existen con otro significado (ver *Catálogo del experto contable y Decreto 2650*). Por decisión del equipo se mantiene como lo definió el experto; alinearlo con el decreto queda como posible trabajo futuro. Las facturas de `tests/fixtures/` son sintéticas, no documentos reales. La carpeta de facturas almacena documentos sintéticos y reales que se usan como ejemplo para las pruebas.
+
+## Arquitectura
+
+Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (dominio) deben estar desacopladas de la orquestación del flujo"). Las dependencias apuntan siempre hacia adentro:
+
+```text
+          ┌───────────────────────────────────────────────────────────────┐
+          │ interfaces/          API REST (routers), vigilante, web (7B)  │  adaptadores de ENTRADA
+          │ scripts/             sembrar, indexar, recibir_facturas...    │
+          └──────────────┬──────────────────────────────┬─────────────────┘
+                         │ usa                          │ pide los adaptadores
+                         ▼                              ▼
+          ┌──────────────────────────────┐   ┌────────────────────────────┐
+          │ application/                 │   │ composicion.py             │  raíz de composición:
+          │  casos de uso                │◄──┤  crea los adaptadores y    │  el ÚNICO que conoce
+          │  puertos/ (interfaces)       │   │  los registra              │  la infraestructura
+          │  dependencias.py (registro)  │   └─────────────┬──────────────┘
+          └──────────────┬───────────────┘                 │ crea
+                         │ usa                             ▼
+                         ▼                   ┌────────────────────────────┐
+          ┌──────────────────────────────┐   │ infrastructure/            │  adaptadores de SALIDA:
+          │ domain/                      │◄──┤  PostgreSQL, pgvector,     │  implementan los puertos
+          │  reglas contables, PUC,      │   │  Groq, fastembed, DIAN,    │
+          │  asiento, notificaciones...  │   │  SMTP, XML del ERP         │
+          └──────────────────────────────┘   └────────────────────────────┘
+```
+
+**Regla de dependencia** (la verifica `uv run lint-imports` con los contratos de `pyproject.toml`, también en el CI después de ruff; cuentan también las importaciones dentro de funciones):
+
+| Capa | Puede importar | No puede importar |
+|---|---|---|
+| `domain/` | solo la biblioteca estándar | ninguna otra capa del proyecto, ni `config` |
+| `application/` (con `puertos/`) | `domain/`, `config` | `infrastructure/`, `interfaces/`, `composicion`, `api/` |
+| `infrastructure/` | `domain/`, `application/` (sus puertos), `config` | `interfaces/`, `composicion`, `api/` |
+| `interfaces/` y `api/` | `application/`, `domain/`, `config`, `composicion` | `infrastructure/` (solo llegan a ella a través de `composicion`) |
+| `composicion.py` | todas | — |
+| `config.py` | nada del proyecto | ninguna capa |
+
+**Excepciones:** ninguna. Si alguna regla no se pudiera cumplir todavía, se declara en `pyproject.toml` con su razón (`ignore_imports`), nunca escondida.
+
+**Qué va en cada carpeta** (`src/agente/`):
+
+- `domain/`: las reglas del negocio, sin E/S ni frameworks: catálogo PUC, emparejamiento por reglas, asiento y su cuadre, estados de las transacciones y reportes, notificaciones (quién las recibe y con qué texto), jornada, cola del LLM (sus límites). No nombra a ningún proveedor (por ejemplo, Groq): el adaptador del LLM informa su nombre y sus variables, y los mensajes los reciben como datos.
+- `application/`: los casos de uso (clasificar y registrar una factura, la cola del LLM, recepción, reportes y exportación, cierre programado, correo, indexación, y resolver y consultar transacciones, catálogo, usuarios, horario y bandeja). Reciben sus dependencias por parámetro o en el constructor.
+  - `application/puertos/`: las interfaces (`Protocol`) que la aplicación necesita del exterior: repositorios, embeddings y base de conocimiento, LLM, lectura de documentos, correo, generador del XML, cola persistente; y sus errores (`RepositorioNoDisponibleError`, `ErrorLLM`, `ErrorEmbeddings`...).
+  - `application/dependencias.py`: lo que un caso de uso usa **cuando quien lo llama no se lo pasa** (el catálogo, el lector de documentos, el contexto del LLM...). Lo registra `composicion.py` al importarse; si nadie lo registró, el caso de uso falla con `ComposicionPendienteError` y un mensaje claro.
+- `infrastructure/`: los adaptadores de salida que implementan los puertos: `db/` (PostgreSQL y pgvector con SQLAlchemy), `conocimiento/` (fastembed y el texto del Decreto 2650), `llm/` (Groq), `dian/` (XML UBL y PDF), `erp/` (XML del reporte y su XSD), `notificaciones/` (SMTP), `seguridad/` (Argon2id).
+- `interfaces/`: los adaptadores de entrada.
+  - `interfaces/api/`: la API REST. `app.py` (la aplicación, su ciclo de vida, CORS), `rutas/` (un router por tema: autenticación, facturas, transacciones, catálogo, reportes y jornada, notificaciones, usuarios), `esquemas.py` (entrada y salida), `dependencias.py`, `autenticacion.py` (JWT), `permisos.py` (la matriz de permisos por rol) y `errores.py` (código HTTP de cada error).
+  - `interfaces/vigilante/`: el proceso de recepción automática (`proceso.py`) y su vigilante de la carpeta (`vigilante.py`), con el cierre programado, la indexación, el correo y el trabajador de la cola.
+- `composicion.py`: la raíz de composición, el único módulo que crea adaptadores concretos (repositorios SQL, Groq, fastembed, SMTP...) y los conecta con los casos de uso. La usan la API, el vigilante y los scripts.
+- `config.py`: la configuración (`.env` y variables de entorno). No importa nada del proyecto. La aplicación la lee para sus valores por defecto (umbral de confianza, límites de la cola...); la composición, para construir los adaptadores; el dominio nunca. Es lo más simple que respeta la regla: pasar cada valor por parámetro desde la composición cambiaría las firmas de todos los casos de uso sin ganar aislamiento, porque `config` no tiene dependencias.
+- `api/main.py`: **módulo de compatibilidad**. Solo reexporta `app` para que siga funcionando `uv run uvicorn agente.api.main:app --reload` (también sirve `agente.interfaces.api.app:app`).
+
+**Cómo agregar una funcionalidad nueva** (por ejemplo, un endpoint o una pantalla):
+
+1. Si hay una regla de negocio nueva, va en `domain/`, con sus pruebas unitarias, sin E/S.
+2. El caso de uso va en `application/`: recibe lo que necesita del exterior por parámetro, tipado con un puerto de `application/puertos/`. Si el puerto no existe, se agrega allí (un `Protocol` y sus errores).
+3. El adaptador que implementa un puerto nuevo va en `infrastructure/`, con una prueba de integración. Si hace falta, se agrega a las pruebas de contrato que comparten la versión en memoria (`tests/*_memoria.py`) y la de PostgreSQL.
+4. Se conecta en `composicion.py`: es el único lugar que lo construye.
+5. El endpoint (o la pantalla) va en `interfaces/`: valida la entrada, llama al caso de uso con las dependencias de `interfaces/api/dependencias.py` y presenta el resultado, sin lógica de negocio. Toda ruta nueva se agrega a la matriz de `interfaces/api/permisos.py`, con sus pruebas de 401 y 403.
+6. `uv run ruff check .`, `uv run lint-imports`, `uv run pytest` y `uv run pytest -m integracion`.
 
 ## Requisitos
 - Python 3.12 y [uv](https://docs.astral.sh/uv/)
@@ -272,7 +335,7 @@ En http://127.0.0.1:8000/docs el botón **Authorize** pide usuario y contraseña
 Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
 
 ### Permisos por rol
-Están definidos en un solo lugar: [src/agente/api/permisos.py](src/agente/api/permisos.py).
+Están definidos en un solo lugar: [src/agente/interfaces/api/permisos.py](src/agente/interfaces/api/permisos.py).
 
 | Acción | CONTADOR | AUXILIAR | ADMIN |
 |---|:---:|:---:|:---:|
@@ -488,10 +551,10 @@ Al crear o editar una regla:
 uv run pytest                    # unitarias: no requieren red, Groq, el modelo de embeddings ni PostgreSQL
 uv run pytest -m integracion     # integración contra PostgreSQL real (DATABASE_URL)
 ```
-Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). **Ninguna prueba descarga el modelo de embeddings ni llama a Groq, ni arranca el trabajador de la cola por su cuenta** (`COLA_LLM_TRABAJADOR=false`; las de la cola usan un Groq falso y un reloj falso, y las de PostgreSQL ponen a competir dos trabajadores): `tests/conftest.py` reemplaza el contexto de la clasificación inteligente (embeddings falsos y deterministas, un LLM que falla) y el generador por defecto (falla si algo intenta usar el modelo real). Las pruebas que necesitan otro contexto lo inyectan. Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
+`tests/conftest.py` importa `agente.composicion`, igual que la API y el vigilante, para que los casos de uso tengan sus dependencias por defecto. Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). **Ninguna prueba descarga el modelo de embeddings ni llama a Groq, ni arranca el trabajador de la cola por su cuenta** (`COLA_LLM_TRABAJADOR=false`; las de la cola usan un Groq falso y un reloj falso, y las de PostgreSQL ponen a competir dos trabajadores): `tests/conftest.py` reemplaza el contexto de la clasificación inteligente (embeddings falsos y deterministas, un LLM que falla) y el generador por defecto (falla si algo intenta usar el modelo real). Las pruebas que necesitan otro contexto lo inyectan. Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
 
 ## Integración continua
-Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
+Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
 
 ## Demo web
 `uv run python scripts/empaquetar_demo.py` regenera `docs/agente_demo.zip`, que `docs/index.html` ejecuta en el navegador con Pyodide (solo el motor de reglas, sin API). El modo "URL de la API" de la demo ya no funciona tal cual: la API exige token y su origen tendría que estar en `CORS_ORIGENES`.
