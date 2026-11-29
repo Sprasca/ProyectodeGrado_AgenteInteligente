@@ -26,6 +26,7 @@ dependencies = [
 dev = [
     "aiosmtpd>=1.4",
     "httpx>=0.28.1",
+    "import-linter>=2.1",
     "pytest>=8.2",
     "reportlab>=5.1.0",
     "ruff>=0.6",
@@ -52,3 +53,56 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+# Reglas de dependencia de la arquitectura limpia (uv run lint-imports; también en el CI, después de ruff).
+# Las importaciones dentro de funciones también cuentan. Sin excepciones por ahora: si alguna regla no se puede
+# cumplir todavía, va aquí como ignore_imports con su razón, nunca escondida.
+[tool.importlinter]
+root_package = "agente"
+
+[[tool.importlinter.contracts]]
+name = "El dominio no importa ninguna otra capa del proyecto (ni la configuración)"
+type = "forbidden"
+source_modules = ["agente.domain"]
+forbidden_modules = [
+    "agente.application",
+    "agente.infrastructure",
+    "agente.interfaces",
+    "agente.composicion",
+    "agente.api",
+    "agente.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "La aplicación no importa la infraestructura, las interfaces ni la composición"
+type = "forbidden"
+source_modules = ["agente.application"]
+forbidden_modules = ["agente.infrastructure", "agente.interfaces", "agente.composicion", "agente.api"]
+
+[[tool.importlinter.contracts]]
+name = "La infraestructura no importa las interfaces ni la composición"
+type = "forbidden"
+source_modules = ["agente.infrastructure"]
+forbidden_modules = ["agente.interfaces", "agente.composicion", "agente.api"]
+
+[[tool.importlinter.contracts]]
+name = "Solo la composición importa la infraestructura desde fuera de ella (además de los scripts)"
+type = "forbidden"
+source_modules = ["agente.interfaces", "agente.api", "agente.config"]
+forbidden_modules = ["agente.infrastructure"]
+# Las interfaces sí llegan a la infraestructura A TRAVÉS de agente.composicion (es su trabajo): solo se prohíbe
+# la importación directa.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "La configuración no importa ninguna capa del proyecto"
+type = "forbidden"
+source_modules = ["agente.config"]
+forbidden_modules = [
+    "agente.domain",
+    "agente.application",
+    "agente.infrastructure",
+    "agente.interfaces",
+    "agente.composicion",
+    "agente.api",
+]
