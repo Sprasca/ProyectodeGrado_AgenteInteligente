@@ -87,14 +87,15 @@ class CatalogoPUC:
     """Catálogo en memoria alimentado por CSV (o BD). Fuente de verdad: data/puc/."""
 
     # Preferencias de resolución cuando el contador renumera cuentas.
-    # Se prueban en orden; si ninguno existe, se busca por fragmentos del nombre.
+    # Se prueban en orden; si ninguno existe, se busca por fragmentos del nombre. El catálogo solo trae las
+    # cuentas activas (cargar_catalogo): una cuenta inactiva nunca se elige.
     _PREFERENCIAS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         "caja": (("1105",), ("caja",)),
         "bancos": (("1110",), ("deposito", "banco", "financiera", "cooperativa")),
         "clientes": (("1306", "1308", "1305"), ("cliente", "venta de bienes", "prestacion de servicios")),
         "clientes_bienes": (("1306", "1305"), ("venta de bienes", "cliente")),
         "clientes_servicios": (("1308", "1305"), ("prestacion de servicios", "cliente")),
-        "iva": (("241004", "241005", "2408", "2410"), ("impuesto al valor", "iva")),
+        "iva": (("241005", "2408"), ("impuesto al valor", "iva")),
     }
 
     def __init__(self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso]) -> None:

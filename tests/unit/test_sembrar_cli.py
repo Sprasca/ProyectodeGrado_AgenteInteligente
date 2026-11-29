@@ -30,6 +30,7 @@ def script(monkeypatch):
             reglas_sobrescritas=3 if forzar else 0,
             reglas_omitidas=4,
             reglas_desactivadas=["R-VIEJA-1", "R-VIEJA-2"] if sincronizar else [],
+            cuentas_desactivadas=["241004", "4490"] if sincronizar else [],
         )
 
     monkeypatch.setattr(modulo, "sembrar_desde_csv", sembrar_falso)
@@ -84,7 +85,10 @@ def test_con_sincronizar_informa_las_reglas_desactivadas(script, capsys):
     modulo, llamadas = script
     modulo.main(["--sincronizar"])
     assert (llamadas, modulo.sincronizaciones) == ([False], [True])
-    assert "Reglas desactivadas por --sincronizar (2): R-VIEJA-1, R-VIEJA-2." in capsys.readouterr().out
+    salida = capsys.readouterr().out
+    assert "Reglas desactivadas por --sincronizar (2): R-VIEJA-1, R-VIEJA-2." in salida
+    assert "Cuentas desactivadas por --sincronizar (2): 241004, 4490." in salida
+    assert "Cuentas reactivadas por --sincronizar (0): ninguna." in salida
 
 
 def test_despues_de_sembrar_indexa_la_base_de_conocimiento(script, capsys):

@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,8 +26,12 @@ class ResumenSiembra:
     reglas_insertadas: int = 0
     reglas_sobrescritas: int = 0
     reglas_omitidas: int = 0
-    # Con --sincronizar: reglas "csv" activas que ya no están en reglas_ingreso.csv.
+    # Con --sincronizar: reglas "csv" activas que ya no están en reglas_ingreso.csv, y reglas activas (de
+    # cualquier origen) cuya cuenta quedó inactiva.
     reglas_desactivadas: list[str] = field(default_factory=list)
+    # Con --sincronizar: cuentas "csv" que ya no están en cuentas_ventas.csv, y las que volvieron.
+    cuentas_desactivadas: list[str] = field(default_factory=list)
+    cuentas_reactivadas: list[str] = field(default_factory=list)
 
     @property
     def insertadas(self) -> int:
@@ -54,8 +58,11 @@ def sembrar_catalogo(
     Las filas iguales a los CSV cuentan como omitidas. Cada regla insertada o sobrescrita
     deja su fila en historial_regla (usuario "scripts/sembrar_puc.py").
 
-    Con sincronizar desactiva las reglas ACTIVAS de origen "csv" cuyo código ya no está en
-    reglas_ingreso.csv (con DESACTIVAR en el historial). Nunca toca reglas de origen "contador".
+    Con sincronizar:
+    - desactiva (no borra) las cuentas de origen "csv" que ya no están en cuentas_ventas.csv y reactiva las que
+      volvieron a estar. Nunca toca las cuentas de origen "contador";
+    - desactiva las reglas ACTIVAS de origen "csv" cuyo código ya no está en reglas_ingreso.csv, y las reglas
+      activas de cualquier origen cuya cuenta quedó inactiva (con DESACTIVAR en el historial).
     """
     resumen = ResumenSiembra()
 
@@ -107,18 +114,46 @@ def sembrar_catalogo(
     sesion.flush()
 
     if sincronizar:
+        resumen.cuentas_desactivadas, resumen.cuentas_reactivadas = _sincronizar_cuentas(
+            sesion, {c.codigo for c in catalogo.cuentas}
+        )
         resumen.reglas_desactivadas = _desactivar_reglas_obsoletas(sesion, {r.codigo for r in catalogo.reglas})
     return resumen
 
 
+def _sincronizar_cuentas(sesion: Session, codigos_csv: set[str]) -> tuple[list[str], list[str]]:
+    """Cuentas "csv": activas si están en cuentas_ventas.csv, inactivas si no. Devuelve (desactivadas, reactivadas)."""
+    desactivadas: list[str] = []
+    reactivadas: list[str] = []
+    for fila in sesion.scalars(
+        select(CuentaPUCModel)
+        .where(CuentaPUCModel.origen == OrigenRegla.CSV.value)
+        .order_by(CuentaPUCModel.codigo.collate("C"))
+        .with_for_update()
+    ):
+        activa = fila.codigo in codigos_csv
+        if fila.activa is not activa:
+            fila.activa = activa
+            (reactivadas if activa else desactivadas).append(fila.codigo)
+    sesion.flush()
+    return desactivadas, reactivadas
+
+
 def _desactivar_reglas_obsoletas(sesion: Session, codigos_csv: set[str]) -> list[str]:
-    """Reglas "csv" activas que ya no están en los CSV: se desactivan (no se borran)."""
+    """
+    Se desactivan (no se borran) las reglas activas "csv" que ya no están en los CSV y las reglas activas de
+    cualquier origen cuya cuenta está inactiva (una regla no puede usar una cuenta que ya no está en el catálogo).
+    """
+    cuentas_inactivas = select(CuentaPUCModel.codigo).where(CuentaPUCModel.activa.is_(False))
     obsoletas = sesion.scalars(
         select(ReglaClasificacionModel)
         .where(
             ReglaClasificacionModel.activa,
-            ReglaClasificacionModel.origen == OrigenRegla.CSV.value,
-            ReglaClasificacionModel.codigo.not_in(codigos_csv),
+            or_(
+                (ReglaClasificacionModel.origen == OrigenRegla.CSV.value)
+                & ReglaClasificacionModel.codigo.not_in(codigos_csv),
+                ReglaClasificacionModel.cuenta_codigo.in_(cuentas_inactivas),
+            ),
         )
         .order_by(ReglaClasificacionModel.codigo.collate("C"))
         .with_for_update()
@@ -153,7 +188,11 @@ def sembrar_desde_csv(
 
 
 def cargar_catalogo(sesion: Session) -> CatalogoPUC:
-    cuentas = [CuentaPUC(c.codigo, c.nombre, Naturaleza(c.naturaleza)) for c in sesion.scalars(select(CuentaPUCModel))]
+    """El catálogo vigente: solo las cuentas activas y las reglas activas."""
+    cuentas = [
+        CuentaPUC(c.codigo, c.nombre, Naturaleza(c.naturaleza))
+        for c in sesion.scalars(select(CuentaPUCModel).where(CuentaPUCModel.activa))
+    ]
     reglas = [
         ReglaIngreso(r.codigo, r.cuenta_codigo, tuple(r.palabras_clave), r.descripcion)
         for r in sesion.scalars(select(ReglaClasificacionModel).where(ReglaClasificacionModel.activa))
@@ -163,7 +202,7 @@ def cargar_catalogo(sesion: Session) -> CatalogoPUC:
 
 def cargar_catalogo_bd(fabrica_sesiones: sessionmaker[Session]) -> CatalogoPUC:
     """
-    Catálogo desde PostgreSQL (cuentas y reglas activas).
+    Catálogo desde PostgreSQL (cuentas activas y reglas activas).
 
     Lanza RepositorioNoDisponibleError si no hay conexión o si la base no tiene cuentas
     (sin sembrar): en ambos casos la API responde 503 con un mensaje claro.
@@ -198,6 +237,8 @@ def _mensaje_reglas_invalidas(sesion: Session, exc: Exception) -> str:
         cuenta = cuentas.get(regla.cuenta_codigo)
         if cuenta is None:
             invalidas.append(f"{regla.codigo} (la cuenta {regla.cuenta_codigo} no existe)")
+        elif not cuenta.activa:
+            invalidas.append(f"{regla.codigo} (la cuenta {regla.cuenta_codigo} está inactiva)")
         elif not cuenta.codigo.startswith("4") or cuenta.naturaleza != Naturaleza.CREDITO.value:
             invalidas.append(
                 f"{regla.codigo} (cuenta {cuenta.codigo} {cuenta.nombre}, {cuenta.naturaleza}: "
@@ -207,6 +248,7 @@ def _mensaje_reglas_invalidas(sesion: Session, exc: Exception) -> str:
         return f"El catálogo de la base de datos es inválido: {exc}"
     return (
         f"El catálogo de la base de datos tiene reglas activas inválidas: {'; '.join(invalidas)}. "
-        "Ejecute scripts/sembrar_puc.py --sincronizar (desactiva las reglas de los CSV que ya no existen) "
+        "Ejecute scripts/sembrar_puc.py --sincronizar (desactiva las reglas de los CSV que ya no existen y las "
+        "de cuentas inactivas) "
         "o desactive la regla con POST /reglas/{codigo}/desactivar."
     )

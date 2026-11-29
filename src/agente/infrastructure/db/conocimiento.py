@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -48,6 +48,10 @@ class RepositorioConocimientoSQL:
             catalogo = cargar_catalogo(sesion)
             existentes = dict(sesion.execute(select(FragmentoPUCModel.cuenta_codigo, FragmentoPUCModel.huella)).all())
         todos = fragmentos(catalogo, oficiales)
+        sobrantes = set(existentes) - {f.codigo for f in todos}
+        if sobrantes:  # cuentas inactivas: ningún fragmento las usa
+            with transaccion_bd(self._fabrica) as sesion:
+                sesion.execute(delete(FragmentoPUCModel).where(FragmentoPUCModel.cuenta_codigo.in_(sobrantes)))
         pendientes = [f for f in todos if forzar or existentes.get(f.codigo) != huella(f.texto, generador.modelo)]
         if not pendientes:
             return ResumenIndexacion(generador.modelo, (), len(todos))
