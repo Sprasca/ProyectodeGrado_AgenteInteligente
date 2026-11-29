@@ -3,6 +3,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from .asiento import AsientoContable, Partida
+from .asiento_venta import verificar_cuadre
 from .enums import CondicionPago, EstadoLinea, EstadoTransaccion, Naturaleza
 from .errors import AsientoInvalidoError, CuentaNoExisteError
 from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, MOTIVO_PDF, MOTIVO_SIN_NUMERO, Factura, LineaFactura
@@ -174,6 +175,11 @@ def clasificar(
         return en_alerta(Decimal("0"))
 
     confianza = confianza_de_la_factura(lineas, [linea.valor_linea for linea in factura.lineas], metodo_confianza)
+
+    # Si la factura no cuadra consigo misma, no hay asiento que proponer: EN_ALERTA con la diferencia exacta.
+    if descuadre := verificar_cuadre(factura):
+        motivos.extend(descuadre)
+        return en_alerta(confianza, tuple(reglas_aplicadas))
 
     valor_iva = Decimal("0")
     for imp in factura.impuestos:
