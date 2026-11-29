@@ -53,8 +53,9 @@ jobs:
       - name: Migrar la base
         run: uv run alembic upgrade head
 
+      # --sin-indexar: el CI nunca descarga el modelo de embeddings (las pruebas usan uno falso).
       - name: Sembrar el catálogo PUC
-        run: uv run python scripts/sembrar_puc.py
+        run: uv run python scripts/sembrar_puc.py --sin-indexar
 
       - name: Pruebas de integración
         run: uv run pytest -m integracion

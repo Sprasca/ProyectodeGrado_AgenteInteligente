@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from agente.infrastructure.db.conocimiento import ResumenIndexacion
 from agente.infrastructure.db.repositorio import ResumenSiembra
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sembrar_puc.py"
@@ -33,6 +34,17 @@ def script(monkeypatch):
 
     monkeypatch.setattr(modulo, "sembrar_desde_csv", sembrar_falso)
     modulo.sincronizaciones = sincronizaciones
+    # La base de conocimiento: nunca el modelo real en las pruebas.
+    modulo.indexaciones = []
+
+    def indexacion_falsa(_settings):
+        def indexar(forzar=False):
+            modulo.indexaciones.append(forzar)
+            return ResumenIndexacion("falso", ("4135",), 45)
+
+        return indexar
+
+    monkeypatch.setattr(modulo, "indexacion_por_defecto", indexacion_falsa)
     return modulo, llamadas
 
 
@@ -73,4 +85,33 @@ def test_con_sincronizar_informa_las_reglas_desactivadas(script, capsys):
     modulo.main(["--sincronizar"])
     assert (llamadas, modulo.sincronizaciones) == ([False], [True])
     assert "Reglas desactivadas por --sincronizar (2): R-VIEJA-1, R-VIEJA-2." in capsys.readouterr().out
+
+
+def test_despues_de_sembrar_indexa_la_base_de_conocimiento(script, capsys):
+    modulo, _ = script
+    modulo.main([])
+    assert modulo.indexaciones == [False]
+    assert "Base de conocimiento: 1 fragmento(s) vectorizado(s), 45 al día; 46 en total." in capsys.readouterr().out
+
+
+def test_sin_indexar_no_toca_la_base_de_conocimiento(script, capsys):
+    modulo, _ = script
+    modulo.main(["--sin-indexar"])
+    assert modulo.indexaciones == []
+    assert "Base de conocimiento" not in capsys.readouterr().out
+
+
+def test_si_el_modelo_falla_la_siembra_queda_hecha(script, monkeypatch, capsys):
+    modulo, llamadas = script
+
+    def falla(_settings):
+        def indexar(forzar=False):
+            raise modulo.ErrorEmbeddings("sin modelo")
+
+        return indexar
+
+    monkeypatch.setattr(modulo, "indexacion_por_defecto", falla)
+    modulo.main([])
+    assert llamadas == [False]
+    assert "Base de conocimiento sin actualizar: sin modelo" in capsys.readouterr().out
 

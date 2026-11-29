@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -66,6 +67,8 @@ ESPECIFICACIONES: dict[TipoNotificacion, Especificacion] = {
     TipoNotificacion.ERROR_RECEPCION: Especificacion(T, ((ADMIN, False),), False),
     # Un correo que no se pudo enviar no se avisa por correo (evita un ciclo): solo en la bandeja.
     TipoNotificacion.CORREO_NO_ENVIADO: Especificacion(T, ((ADMIN, False),), False, por_correo=False),
+    # La de clave inválida queda atendida sola cuando Groq vuelve a responder; el ADMIN también puede atenderlas.
+    TipoNotificacion.LLM_NO_DISPONIBLE: Especificacion(T, ((ADMIN, False),), False),
 }
 
 
@@ -123,6 +126,7 @@ TITULOS: dict[TipoNotificacion, str] = {
     TipoNotificacion.ARCHIVO_NO_RECIBIDO: "Alerta técnica: archivo no recibido",
     TipoNotificacion.DIRECTORIO_NO_DISPONIBLE: "Alerta técnica: directorio de entrada no disponible",
     TipoNotificacion.ERROR_RECEPCION: "Alerta técnica: error al recibir un archivo",
+    TipoNotificacion.LLM_NO_DISPONIBLE: "Alerta técnica: el LLM no está disponible",
     TipoNotificacion.CORREO_NO_ENVIADO: "Alerta técnica: correo no enviado",
 }
 
@@ -196,16 +200,25 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
     """RF04 paso 2: número de la factura, descripción de la venta y motivo de la alerta."""
     descripciones = [d["descripcion"] for d in transaccion.detalle_lineas if d.get("descripcion")]
     motivos = list(transaccion.motivos_alerta) or ["Transacción en alerta."]
+    evidencia = resumen_de_evidencia(transaccion.detalle_lineas)
     mensaje = (
         f"La factura {transaccion.numero_factura} quedó en alerta. Motivo: {' '.join(motivos)} "
         f"Venta: {'; '.join(descripciones) or '(sin descripción)'}."
     )
+    if sugeridas := [e for e in evidencia if e["cuenta_sugerida"]]:
+        mensaje += " Sugerencia del agente: " + "; ".join(
+            f"línea {e['id_linea']} → {e['cuenta_sugerida']} (similitud {e['similitud']}, confianza "
+            f"{e['confianza'] or 'descartada'})"
+            for e in sugeridas
+        ) + "."
     datos = {
         "numero_factura": transaccion.numero_factura,
         "descripcion_venta": descripciones,
         "motivos": motivos,
         "valor_total": str(transaccion.valor_total),
         "nit_adquirente": transaccion.nit_adquirente,
+        # RF05 paso 4, resumido: el detalle completo está en GET /transacciones/{id} (detalle_lineas).
+        "evidencia": evidencia,
     }
     return Causa(
         TipoNotificacion.TRANSACCION_EN_ALERTA,
@@ -215,6 +228,31 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
         transaccion_id=transaccion.id,
         fecha_jornada=transaccion.fecha_jornada,
     )
+
+
+def resumen_de_evidencia(detalle_lineas) -> list[dict[str, Any]]:
+    """Por línea que pasó por la base de conocimiento y el LLM: cuentas consultadas, la sugerida y por qué."""
+    resumen = []
+    for linea in detalle_lineas:
+        evidencia = linea.get("evidencia")
+        if not evidencia:
+            continue
+        llm = evidencia.get("llm") or {}
+        resumen.append(
+            {
+                "id_linea": linea.get("id_linea"),
+                "cuentas_consultadas": [
+                    {"cuenta": f["cuenta"], "similitud": f["similitud"]} for f in evidencia.get("fragmentos", [])
+                ],
+                "cuenta_sugerida": llm.get("cuenta") or None,
+                "similitud": evidencia.get("similitud_cuenta_elegida"),
+                "confianza": evidencia.get("confianza_linea"),
+                "justificacion": llm.get("justificacion"),
+                "resultado": evidencia.get("resultado"),
+                "motivo": evidencia.get("motivo"),
+            }
+        )
+    return resumen
 
 
 def resolucion_transaccion(accion: str, usuario_id: int | None) -> str:
@@ -345,3 +383,93 @@ def causa_correo_no_enviado(envio: EnvioPendiente, intentos: int, error: str) ->
 
 def causa_jornada_sin_cierre(jornada: date, mensaje: str, datos: dict[str, Any]) -> Causa:
     return Causa(TipoNotificacion.JORNADA_SIN_CIERRE, clave_jornada(jornada), mensaje, datos, fecha_jornada=jornada)
+
+
+# --- Cola del LLM (RF03) ---------------------------------------------------------------------------------------
+
+CLAVE_LLM_CLAVE_INVALIDA = "llm:clave-invalida"
+
+
+def _sin_sugerencia_por_pausa(cuantas: int) -> str:
+    if not cuantas:
+        return ""
+    facturas = "1 factura salió" if cuantas == 1 else f"{cuantas} facturas salieron"
+    return f" Hasta ahora {facturas} de la cola sin sugerencia por esta pausa."
+
+
+def causa_llm_clave_invalida(error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+    """
+    401 de Groq: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta, con el
+    conteo de las facturas que salieron sin sugerencia por la pausa (no una notificación por factura).
+    """
+    mensaje = (
+        f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
+        f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
+        "el siguiente intento la vuelve a leer, sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas "
+        "en cola pasan juntas a alerta sin sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
+        f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
+    )
+    datos = {"error": error, "numero_factura": numero_factura, "facturas_sin_sugerencia": sin_sugerencia}
+    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, datos)
+
+
+CLAVE_LLM_MODELO_NO_DISPONIBLE = "llm:modelo-no-disponible"
+# Las alertas de configuración de Groq: quedan atendidas solas cuando Groq vuelve a responder.
+CLAVES_LLM_CONFIGURACION = (CLAVE_LLM_CLAVE_INVALIDA, CLAVE_LLM_MODELO_NO_DISPONIBLE)
+
+
+def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+    """404 model_not_found: como la clave inválida (una sola abierta, con el conteo de las que salieron)."""
+    mensaje = (
+        f"ALERTA TÉCNICA: el modelo de Groq configurado ({modelo}, GROQ_MODELO) no está disponible: {error} La cola "
+        f"del LLM está en pausa y se vuelve a probar cada minuto (primera factura en espera: {numero_factura}). "
+        "Corrija GROQ_MODELO en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
+        "sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas en cola pasan juntas a alerta sin "
+        "sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
+        f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
+    )
+    datos = {
+        "error": error,
+        "modelo": modelo,
+        "numero_factura": numero_factura,
+        "facturas_sin_sugerencia": sin_sugerencia,
+    }
+    return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_MODELO_NO_DISPONIBLE, mensaje, datos)
+
+
+def sin_sugerencia_de_la_pausa(datos: Mapping[str, Any]) -> int:
+    """Cuántas facturas salieron sin sugerencia por la pausa, según los datos de su notificación abierta."""
+    return int(datos.get("facturas_sin_sugerencia") or 0)
+
+
+def causa_llm_configuracion(clave: str, datos: Mapping[str, Any], sin_sugerencia: int) -> Causa:
+    """La notificación abierta de la pausa (por su clave y sus datos), con otro conteo de facturas sin sugerencia."""
+    error, numero = str(datos.get("error", "")), str(datos.get("numero_factura", ""))
+    if clave == CLAVE_LLM_MODELO_NO_DISPONIBLE:
+        return causa_llm_modelo_no_disponible(str(datos.get("modelo", "")), error, numero, sin_sugerencia)
+    return causa_llm_clave_invalida(error, numero, sin_sugerencia)
+
+
+def resolucion_llm_disponible() -> str:
+    return "Groq volvió a responder: la cola del LLM continúa."
+
+
+def causa_llm_sin_sugerencia(
+    transaccion_id: uuid.UUID, numero_factura: str, motivo: str, fecha_jornada: date | None
+) -> Causa:
+    """
+    Una factura salió de la cola sin la sugerencia del LLM por sus propios límites (tiempo desde su primer intento
+    o intentos agotados). Las que salen por una pausa de configuración no la crean: cuentan en la de la pausa.
+    """
+    mensaje = (
+        f"ALERTA TÉCNICA: la factura {numero_factura} salió de la cola del LLM sin sugerencia y quedó en alerta. "
+        f"{motivo}"
+    )
+    return Causa(
+        TipoNotificacion.LLM_NO_DISPONIBLE,
+        f"llm:sin-sugerencia:{transaccion_id}",
+        mensaje,
+        {"numero_factura": numero_factura, "motivo": motivo},
+        transaccion_id=transaccion_id,
+        fecha_jornada=fecha_jornada,
+    )

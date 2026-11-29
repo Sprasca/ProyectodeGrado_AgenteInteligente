@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import count
 
@@ -36,6 +36,7 @@ from agente.infrastructure.db.transacciones import (
     EventoTransaccion,
     TransaccionRegistrada,
     canal_de_recepcion,
+    columnas_de_tiempo,
     datos_clasificacion,
     datos_recepcion,
     detalle_lineas,
@@ -43,6 +44,18 @@ from agente.infrastructure.db.transacciones import (
     estado_y_partidas,
     factura_duplicada,
 )
+
+
+@dataclass
+class FilaCola:
+    """Una fila de cola_llm."""
+
+    encolada_en: datetime
+    proximo_intento_en: datetime
+    intentos: int = 0
+    ultimo_error: str | None = None
+    primer_intento_en: datetime | None = None
+    pausa_desde: datetime | None = None
 
 
 class RepositorioMemoria:
@@ -69,6 +82,7 @@ class RepositorioMemoria:
         self._eventos: list[EventoTransaccion] = []
         self._documentos: dict[uuid.UUID, DocumentoOriginal] = {}
         self._ids_evento = count(1)
+        self.cola: dict[uuid.UUID, FilaCola] = {}  # transacción EN_COLA_LLM → su fila (tabla cola_llm)
 
     def _verificar_llave_foranea(self, partidas: Sequence[Partida]) -> None:
         for p in partidas:
@@ -119,16 +133,44 @@ class RepositorioMemoria:
             creado_en=recibida,
             cufe=factura.cufe,
             fecha_jornada=jornada_de(recibida, self.horario.vigente().hora_cierre),
+            **columnas_de_tiempo(resultado),
         )
         self._por_id[registro.id] = registro
         if documento is not None:
             self._documentos[registro.id] = replace(documento, recibido_en=datetime.now(UTC))
         recepcion = datos_recepcion(resultado, documento, canal)
         self._registrar(registro.id, TipoEvento.RECIBIDA, usuario_id, despues=recepcion)
-        self._registrar(registro.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
+        if registro.estado is EstadoTransaccion.EN_COLA_LLM:
+            # Como la fila de cola_llm: la cola registra CLASIFICADA (y la notificación) al terminar.
+            self.cola[registro.id] = FilaCola(encolada_en=recibida, proximo_intento_en=recibida)
+        else:
+            self._registrar(registro.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
         if self.notificaciones is not None and registro.estado is EstadoTransaccion.EN_ALERTA:
             self.notificaciones.notificar(causa_transaccion_en_alerta(registro))
         return registro.id
+
+    def terminar_en_cola(self, id_transaccion: uuid.UUID, resultado: ResultadoClasificacion, despues: dict) -> None:
+        """Lo que hace la cola del LLM al terminar una factura (como aplicar_clasificacion en SQL)."""
+        t = self._por_id[id_transaccion]
+        if resultado.asiento is not None:
+            self._verificar_llave_foranea(resultado.asiento.partidas)
+        self._por_id[t.id] = replace(
+            t,
+            estado=resultado.estado,
+            confianza=resultado.confianza,
+            reglas_aplicadas=tuple(resultado.reglas_aplicadas),
+            motivos_alerta=tuple(resultado.motivos_alerta),
+            detalle_lineas=tuple(detalle_lineas(resultado)),
+            partidas=resultado.asiento.partidas if resultado.asiento is not None else (),
+            **columnas_de_tiempo(resultado),
+        )
+        self._registrar(t.id, TipoEvento.CLASIFICADA, None, despues=despues)
+        del self.cola[t.id]
+        if self.notificaciones is not None and resultado.estado is EstadoTransaccion.EN_ALERTA:
+            self.notificaciones.notificar(causa_transaccion_en_alerta(self._por_id[t.id]))
+
+    def documento_original(self, id_transaccion: uuid.UUID) -> DocumentoOriginal | None:
+        return self._documentos.get(id_transaccion)
 
     def obtener(self, id_transaccion: uuid.UUID) -> TransaccionRegistrada | None:
         return self._por_id.get(id_transaccion)

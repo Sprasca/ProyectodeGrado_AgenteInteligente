@@ -8,6 +8,10 @@ El mismo proceso hace el cierre diario programado (RF06): un solo intento a la H
 (guardada en la base: GET/PUT /reportes/horario), o al arrancar si esa hora ya pasó y la jornada no tiene
 cierre ni un intento registrado. Si no puede cerrar, registra la alerta técnica JORNADA_SIN_CIERRE.
 
+También corre el trabajador de la cola del LLM (las facturas EN_COLA_LLM, en orden de llegada). La API corre
+otro; basta uno de los dos procesos para que la cola avance, y el candado de la base deja trabajar a uno solo.
+Con --una-vez, después de recibir lo pendiente atiende la cola hasta vaciarla.
+
 Uso:
     uv run python scripts/recibir_facturas.py               # vigila y hace el cierre diario, hasta Ctrl+C
     uv run python scripts/recibir_facturas.py --una-vez     # procesa lo pendiente y termina (sin cierre)
@@ -19,8 +23,15 @@ import argparse
 import logging
 import signal
 import threading
+import time
 
 from agente.application.cierre import cierre_por_defecto
+from agente.application.cola_llm import iniciar_trabajador, trabajador_por_defecto
+from agente.application.conocimiento import (
+    IndexacionPeriodica,
+    indexacion_por_defecto,
+    precalentar_en_segundo_plano,
+)
 from agente.application.notificaciones import despachador_por_defecto
 from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas, receptor_por_defecto
 from agente.config import get_settings
@@ -54,6 +65,9 @@ def main(argv: list[str] | None = None) -> int:
         vigilante.revisar()
         procesados = vigilante.atender_cola()
         logging.getLogger("agente.recepcion").info("Procesados %d archivos pendientes.", procesados)
+        if not args.sin_nlp:
+            atendidas = trabajador_por_defecto().vaciar(time.sleep)
+            logging.getLogger("agente.cola_llm").info("Cola del LLM vacía: %d factura(s) atendida(s).", atendidas)
         return 0
 
     tareas = []
@@ -64,6 +78,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         tareas.append(cierre.revisar)
     settings = get_settings()
+    if not args.sin_nlp:
+        precalentar_en_segundo_plano(settings)
+    # La base de conocimiento del PUC se mantiene al día (cuentas, reglas o textos que cambien), cada minuto.
+    tareas.append(IndexacionPeriodica(indexacion_por_defecto(settings), intervalo=60).revisar)
     if settings.correo_activo:
         tareas.append(despachador_por_defecto(settings).revisar)
         logging.getLogger("agente.notificaciones").info(
@@ -75,7 +93,14 @@ def main(argv: list[str] | None = None) -> int:
     detener = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: detener.set())
     signal.signal(signal.SIGTERM, lambda *_: detener.set())
-    vigilante.ejecutar(detener)
+    trabajador = None if args.sin_nlp else iniciar_trabajador(settings)
+    try:
+        vigilante.ejecutar(detener)
+    finally:
+        if trabajador is not None:
+            hilo, detener_trabajador = trabajador
+            detener_trabajador.set()
+            hilo.join(timeout=15)
     return 0
 
 

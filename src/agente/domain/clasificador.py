@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
 
 from .asiento import AsientoContable, Partida
@@ -5,7 +7,10 @@ from .enums import CondicionPago, EstadoLinea, EstadoTransaccion, Naturaleza
 from .errors import AsientoInvalidoError, CuentaNoExisteError
 from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, MOTIVO_PDF, MOTIVO_SIN_NUMERO, Factura, LineaFactura
 from .puc import CatalogoPUC, ReglaIngreso, palabras
-from .resultado import ClasificacionLinea, ResultadoClasificacion
+from .resultado import ClasificacionLinea, DecisionLinea, ResultadoClasificacion
+
+UNO = Decimal("1")
+CERO = Decimal("0")
 
 
 def emparejar_linea(linea: LineaFactura, reglas: tuple[ReglaIngreso, ...]) -> ClasificacionLinea:
@@ -55,16 +60,44 @@ def emparejar_linea(linea: LineaFactura, reglas: tuple[ReglaIngreso, ...]) -> Cl
         regla=regla.codigo,
         palabras_encontradas=palabras_encontradas,
         cuentas_candidatas=cuentas,
+        confianza=UNO,
     )
+
+
+METODOS_CONFIANZA = ("lineas", "valor")
+
+
+def confianza_de_la_factura(
+    lineas: list[ClasificacionLinea], valores: list[Decimal] | None = None, metodo: str = "lineas"
+) -> Decimal:
+    """
+    METODO_CONFIANZA:
+    - "lineas" (por defecto): promedio simple de las confianzas de las líneas; con solo reglas, la proporción de
+      líneas clasificadas (el método original).
+    - "valor": promedio ponderado por el valor de cada línea, para que una línea pequeña sin clasificar pese
+      menos que una grande. Si todas las líneas valen 0, se usa el promedio simple.
+    """
+    if metodo == "valor" and valores is not None and (total := sum(valores, CERO)) > 0:
+        ponderada = sum((linea.confianza * valor for linea, valor in zip(lineas, valores, strict=True)), CERO)
+        return (ponderada / total).quantize(Decimal("0.001"))
+    return (sum((linea.confianza for linea in lineas), CERO) / Decimal(len(lineas))).quantize(Decimal("0.001"))
 
 
 def clasificar(
     factura: Factura,
     catalogo: CatalogoPUC,
     umbral_confianza: Decimal = Decimal("0.80"),
+    decisiones: Mapping[str, DecisionLinea] | None = None,
+    metodo_confianza: str = "lineas",
 ) -> ResultadoClasificacion:
     """
     Aplica las reglas del catálogo (data/puc) y construye el asiento de partida doble.
+
+    decisiones: para las líneas SIN_REGLA, lo que decidió la clasificación inteligente (RAG + LLM), por id de
+    línea. Una decisión con cuenta clasifica la línea (CLASIFICADA_LLM) con su confianza; si además trae motivo,
+    el motivo deja la factura EN_ALERTA (sugerencia pendiente de validación del contador). Sin cuenta, la línea
+    sigue SIN_REGLA con el motivo. La confianza de la factura es el promedio de las confianzas de sus líneas
+    (con solo reglas, la proporción de líneas clasificadas).
 
     Las cuentas de caja, bancos, clientes e IVA se resuelven desde el catálogo actual,
     de modo que un cambio del contador en los CSV no exige tocar este módulo.
@@ -100,13 +133,26 @@ def clasificar(
         return en_alerta(Decimal("0"))
 
     ingresos_por_cuenta: dict[str, Decimal] = {}
-    lineas_emparejadas = 0
 
+    decisiones = decisiones or {}
     for linea in factura.lineas:
         clasificacion = emparejar_linea(linea, catalogo.reglas)
+        decision = decisiones.get(linea.id) if clasificacion.estado is EstadoLinea.SIN_REGLA else None
+        if decision is not None:
+            clasificacion = replace(
+                clasificacion,
+                estado=EstadoLinea.CLASIFICADA_LLM if decision.cuenta else EstadoLinea.SIN_REGLA,
+                cuenta_ingreso=decision.cuenta,
+                cuentas_candidatas=(decision.cuenta,) if decision.cuenta else (),
+                confianza=decision.confianza if decision.cuenta else CERO,
+                evidencia=decision.evidencia,
+            )
         lineas.append(clasificacion)
         if clasificacion.estado is EstadoLinea.SIN_REGLA:
-            motivos.append(f"Línea {linea.id}: ninguna regla coincide con «{linea.descripcion}».")
+            motivo = f"Línea {linea.id}: ninguna regla coincide con «{linea.descripcion}»."
+            if decision is not None and decision.motivo:
+                motivo += f" {decision.motivo}"
+            motivos.append(motivo)
             continue
         if clasificacion.estado is EstadoLinea.AMBIGUA:
             motivos.append(
@@ -116,9 +162,10 @@ def clasificar(
             )
             continue
         cuenta = clasificacion.cuenta_ingreso
-        assert cuenta is not None and clasificacion.regla is not None
-        lineas_emparejadas += 1
-        if clasificacion.regla not in reglas_aplicadas:
+        assert cuenta is not None
+        if decision is not None and decision.motivo:
+            motivos.append(f"Línea {linea.id}: {decision.motivo} (cuenta {cuenta} para «{linea.descripcion}»).")
+        if clasificacion.regla is not None and clasificacion.regla not in reglas_aplicadas:
             reglas_aplicadas.append(clasificacion.regla)
         ingresos_por_cuenta[cuenta] = ingresos_por_cuenta.get(cuenta, Decimal("0")) + linea.valor_linea
 
@@ -126,7 +173,7 @@ def clasificar(
         motivos.append("Ninguna línea pudo clasificarse con las reglas actuales.")
         return en_alerta(Decimal("0"))
 
-    confianza = (Decimal(lineas_emparejadas) / Decimal(len(factura.lineas))).quantize(Decimal("0.001"))
+    confianza = confianza_de_la_factura(lineas, [linea.valor_linea for linea in factura.lineas], metodo_confianza)
 
     valor_iva = Decimal("0")
     for imp in factura.impuestos:

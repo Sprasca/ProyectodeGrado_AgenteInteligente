@@ -33,6 +33,7 @@ class EstadoLinea(StrEnum):
     """Resultado del emparejamiento de una línea de la factura contra las reglas."""
 
     CLASIFICADA = "CLASIFICADA"
+    CLASIFICADA_LLM = "CLASIFICADA_LLM"  # sin regla; la decidió el LLM entre las cuentas recuperadas (RF03)
     SIN_REGLA = "SIN_REGLA"
     AMBIGUA = "AMBIGUA"
 
@@ -40,6 +41,9 @@ class EstadoLinea(StrEnum):
 class EstadoTransaccion(StrEnum):
     APROBADA_AUTOMATICA = "APROBADA_AUTOMATICA"
     EN_ALERTA = "EN_ALERTA"
+    # Las reglas ya se aplicaron y alguna línea espera la sugerencia del LLM en la cola (cola_llm). Bloquea la
+    # consolidación de la jornada como una alerta; no se aprueba, corrige ni rechaza hasta que salga de la cola.
+    EN_COLA_LLM = "EN_COLA_LLM"
     APROBADA_CONTADOR = "APROBADA_CONTADOR"
     CORREGIDA_CONTADOR = "CORREGIDA_CONTADOR"
     RECHAZADA = "RECHAZADA"  # estado final: el contador descartó la transacción
@@ -104,6 +108,7 @@ class TipoNotificacion(StrEnum):
     DIRECTORIO_NO_DISPONIBLE = "DIRECTORIO_NO_DISPONIBLE"  # RF01 3.a
     ERROR_RECEPCION = "ERROR_RECEPCION"  # error inesperado al recibir un archivo
     CORREO_NO_ENVIADO = "CORREO_NO_ENVIADO"  # RF04 anomalía 2
+    LLM_NO_DISPONIBLE = "LLM_NO_DISPONIBLE"  # clave de Groq inválida o factura que salió de la cola sin sugerencia
 
 
 class EstadoEnvio(StrEnum):

@@ -20,6 +20,31 @@ def _segundos(valor: str, nombre: str) -> float:
     return segundos
 
 
+def _entero_positivo(valor: str, nombre: str) -> int:
+    if not valor.strip().isdigit() or int(valor) <= 0:
+        raise ValueError(f"{nombre} debe ser un número entero positivo, no {valor!r}.")
+    return int(valor)
+
+
+def _fraccion(valor: str, nombre: str) -> float:
+    try:
+        numero = float(valor)
+    except ValueError:
+        numero = -1.0
+    if not 0 <= numero <= 1:
+        raise ValueError(f"{nombre} debe ser un número entre 0 y 1, no {valor!r}.")
+    return numero
+
+
+def _booleano(valor: str, nombre: str) -> bool:
+    normalizado = valor.strip().lower()
+    if normalizado in ("true", "1", "si", "sí", "yes"):
+        return True
+    if normalizado in ("false", "0", "no"):
+        return False
+    raise ValueError(f"{nombre} debe ser true o false, no {valor!r}.")
+
+
 class Settings:
     def __init__(self) -> None:
         valores_env: dict[str, str] = {}
@@ -38,7 +63,8 @@ class Settings:
         self.umbral_confianza = Decimal(obtener("UMBRAL_CONFIANZA", "0.80"))
         self.directorio_puc = Path(obtener("DIRECTORIO_PUC", str(RAIZ / "data" / "puc")))
         self.groq_api_key = obtener("GROQ_API_KEY", "")
-        self.groq_modelo = obtener("GROQ_MODELO", "llama-3.3-70b-versatile")
+        # El mismo de .env.example: el que se midió (ver README, Modelo predeterminado).
+        self.groq_modelo = obtener("GROQ_MODELO", "openai/gpt-oss-20b")
         self.directorio_facturas = Path(obtener("DIRECTORIO_FACTURAS", str(RAIZ / "facturas")))
         self.fuente_catalogo = obtener("FUENTE_CATALOGO", "bd").strip().lower()
         if self.fuente_catalogo not in FUENTES_CATALOGO:
@@ -74,6 +100,42 @@ class Settings:
             obtener("RECEPCION_ESPERA_ESTABILIDAD", "1"), "RECEPCION_ESPERA_ESTABILIDAD"
         )
 
+        # Clasificación inteligente (RF03): base de conocimiento del PUC con embeddings locales (pgvector).
+        self.embeddings_modelo = obtener(
+            "EMBEDDINGS_MODELO", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+        ).strip()
+        self.embeddings_cache = Path(obtener("EMBEDDINGS_CACHE", str(RAIZ / ".cache" / "fastembed")))
+        self.descripciones_puc = Path(
+            obtener("DESCRIPCIONES_PUC", str(self.directorio_puc / "descripciones_puc.csv"))
+        )
+        # Cuentas recuperadas por línea y tope de la confianza de una línea decidida por el LLM:
+        # min(confianza de Groq, tope). RAG_K=10 cubre las 9 cuentas de ingreso del catálogo actual (ver README).
+        # LLM_APROBACION_AUTOMATICA=false (por defecto): toda sugerencia del LLM queda EN_ALERTA para que la
+        # valide el contador. Solo con true puede aprobarse sola, y entonces la cuenta elegida debe tener al menos
+        # SIMILITUD_MINIMA de similitud (compuerta). Habilitarla solo cuando, medido con facturas reales, el LLM
+        # coincida con el contador en el 80 % (prueba de aceptación de la Fase 8): hoy la similitud no discrimina.
+        self.llm_aprobacion_automatica = _booleano(
+            obtener("LLM_APROBACION_AUTOMATICA", "false"), "LLM_APROBACION_AUTOMATICA"
+        )
+        self.rag_k = _entero_positivo(obtener("RAG_K", "10"), "RAG_K")
+        self.similitud_minima = _fraccion(obtener("SIMILITUD_MINIMA", "0.45"), "SIMILITUD_MINIMA")
+        self.tope_confianza_llm = Decimal(str(_fraccion(obtener("TOPE_CONFIANZA_LLM", "0.90"), "TOPE_CONFIANZA_LLM")))
+        self.groq_timeout = _segundos(obtener("GROQ_TIMEOUT", "10"), "GROQ_TIMEOUT")
+        # Cola del LLM: una factura sale sin sugerencia (EN_ALERTA, aviso al ADMIN) si pasan COLA_LLM_MAX_MINUTOS
+        # desde su primer intento (esperar el turno no cuenta) o acumula COLA_LLM_MAX_INTENTOS fallos (429 y fallas
+        # transitorias).
+        self.cola_llm_max_minutos = _entero_positivo(obtener("COLA_LLM_MAX_MINUTOS", "30"), "COLA_LLM_MAX_MINUTOS")
+        self.cola_llm_max_intentos = _entero_positivo(obtener("COLA_LLM_MAX_INTENTOS", "10"), "COLA_LLM_MAX_INTENTOS")
+        # Trabajador de la cola en la API y en el vigilante (las pruebas lo desactivan).
+        self.cola_llm_trabajador = _booleano(obtener("COLA_LLM_TRABAJADOR", "true"), "COLA_LLM_TRABAJADOR")
+        # Cargar el modelo de embeddings al arrancar la API y el vigilante (las pruebas lo desactivan).
+        precalentar = obtener("PRECALENTAR_EMBEDDINGS", "true").strip().lower()
+        self.precalentar_embeddings = precalentar not in ("false", "0", "no")
+        # Confianza de la factura: "lineas" (promedio de las líneas, el método original) o "valor" (ponderado por
+        # el valor de cada línea). Pendiente de confirmar cuál se usa.
+        self.metodo_confianza = obtener("METODO_CONFIANZA", "lineas").strip().lower()
+        if self.metodo_confianza not in ("lineas", "valor"):
+            raise ValueError(f"METODO_CONFIANZA debe ser 'lineas' o 'valor', no {self.metodo_confianza!r}.")
         # Notificaciones por correo (RF04), canal OPCIONAL: solo con SMTP_HOST y SMTP_REMITENTE. Sin ellas,
         # solo la bandeja de la aplicación, sin errores.
         self.smtp_host = obtener("SMTP_HOST", "").strip()

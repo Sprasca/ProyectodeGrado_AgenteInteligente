@@ -75,7 +75,7 @@ class RepositorioReportes(Protocol):
         la HORA_CIERRE de la jornada en el CIERRE (lo decide el caso de uso).
         - JornadaCerradaError si la jornada ya tiene un cierre vigente.
         - LimiteDeReportesError si es un PARCIAL y ya hay 4 vigentes.
-        - ConsolidacionBloqueadaError si hay transacciones EN_ALERTA en la jornada.
+        - ConsolidacionBloqueadaError si hay transacciones EN_ALERTA o EN_COLA_LLM en la jornada.
         - SinTransaccionesError si un PARCIAL quedaría vacío, o si la jornada no tiene nada que cerrar.
         - ConsolidacionInconsistenteError si débitos y créditos no cuadran (no se guarda nada).
         usuario_id es None cuando consolida el cierre programado.
@@ -270,6 +270,9 @@ class RepositorioReportesSQL:
             transacciones_sin_reporte=sin_reporte,
             transacciones_recibidas=sesion.scalar(
                 de_la_jornada.where(TransaccionModel.estado != EstadoTransaccion.RECHAZADA.value)
+            ),
+            en_clasificacion=sesion.scalar(
+                de_la_jornada.where(TransaccionModel.estado == EstadoTransaccion.EN_COLA_LLM.value)
             ),
         )
 

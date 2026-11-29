@@ -14,3 +14,9 @@ entrada/*
 
 # Volcados de la base de datos (pg_dump): pueden contener datos reales.
 *.dump
+
+# Copia de la página del Decreto 2650 (scripts/extraer_puc_oficial.py): se descarga, no se versiona.
+data/puc/fuente_oficial/
+
+# Modelo de embeddings descargado por fastembed (EMBEDDINGS_CACHE).
+.cache/

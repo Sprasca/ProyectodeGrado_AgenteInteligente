@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -46,7 +46,14 @@ from ...domain.transacciones import (
 # transaccion_bd y RepositorioNoDisponibleError viven en .conexion; se reexportan aquí (los importan otros módulos).
 from .conexion import RepositorioNoDisponibleError, transaccion_bd
 from .horario import horario_vigente
-from .models import CuentaPUCModel, DocumentoModel, EventoTransaccionModel, PartidaModel, TransaccionModel
+from .models import (
+    ColaLLMModel,
+    CuentaPUCModel,
+    DocumentoModel,
+    EventoTransaccionModel,
+    PartidaModel,
+    TransaccionModel,
+)
 from .notificaciones import atender_en_sesion, notificar_en_sesion
 
 
@@ -92,6 +99,11 @@ class TransaccionRegistrada:
     reporte_id: uuid.UUID | None = None
     # Jornada a la que pertenece (fijada al recibirla con la HORA_CIERRE vigente, en hora de Colombia).
     fecha_jornada: date | None = None
+    # Tiempos de la clasificación, en milisegundos (RF03; menos de 3 s).
+    duracion_clasificacion_ms: int | None = None
+    duracion_llm_ms: int | None = None
+    duracion_embeddings_ms: int | None = None
+    duracion_cola_ms: int | None = None  # espera en la cola del LLM (None si no hizo cola)
 
 
 @dataclass(frozen=True)
@@ -186,6 +198,9 @@ def detalle_lineas(resultado: ResultadoClasificacion) -> list[dict[str, Any]]:
             "regla": linea.regla,
             "palabras_encontradas": list(linea.palabras_encontradas),
             "cuentas_candidatas": list(linea.cuentas_candidatas),
+            "confianza": str(linea.confianza),
+            # RF05 paso 4: fragmentos del PUC consultados, similitud, cuenta elegida y justificación del LLM.
+            "evidencia": linea.evidencia,
         }
         for linea in resultado.lineas
     ]
@@ -265,6 +280,21 @@ def datos_clasificacion(resultado: ResultadoClasificacion) -> dict[str, Any]:
         "reglas_aplicadas": list(resultado.reglas_aplicadas),
         "motivos_alerta": list(resultado.motivos_alerta),
         "partidas": partidas_a_json(resultado.asiento.partidas) if resultado.asiento is not None else [],
+        "tiempos": asdict(resultado.tiempos) if resultado.tiempos else None,
+        # Trazabilidad (RF08): la evidencia de las líneas que pasaron por la base de conocimiento y el LLM.
+        "evidencia": [
+            {"id_linea": linea.id_linea, **linea.evidencia} for linea in resultado.lineas if linea.evidencia
+        ],
+    }
+
+
+def columnas_de_tiempo(resultado: ResultadoClasificacion) -> dict[str, int | None]:
+    tiempos = resultado.tiempos
+    return {
+        "duracion_clasificacion_ms": tiempos.total_ms if tiempos else None,
+        "duracion_llm_ms": tiempos.llm_ms if tiempos else None,
+        "duracion_embeddings_ms": tiempos.embeddings_ms if tiempos else None,
+        "duracion_cola_ms": tiempos.cola_ms if tiempos else None,
     }
 
 
@@ -327,6 +357,10 @@ def a_registro(t: TransaccionModel) -> TransaccionRegistrada:
         cufe=t.cufe,
         reporte_id=t.reporte_id,
         fecha_jornada=t.fecha_jornada,
+        duracion_clasificacion_ms=t.duracion_clasificacion_ms,
+        duracion_llm_ms=t.duracion_llm_ms,
+        duracion_embeddings_ms=t.duracion_embeddings_ms,
+        duracion_cola_ms=t.duracion_cola_ms,
     )
 
 
@@ -334,6 +368,18 @@ def _partida_modelo(p: Partida) -> PartidaModel:
     return PartidaModel(
         cuenta_codigo=p.cuenta, naturaleza=p.naturaleza.value, valor=p.valor, descripcion=p.descripcion[:200]
     )
+
+
+def aplicar_clasificacion(t: TransaccionModel, resultado: ResultadoClasificacion) -> None:
+    """Lo que decidió la clasificación, sobre una transacción ya guardada (la cola del LLM al terminarla)."""
+    t.estado = resultado.estado.value
+    t.confianza = resultado.confianza
+    t.reglas_aplicadas = list(resultado.reglas_aplicadas)
+    t.motivos_alerta = list(resultado.motivos_alerta)
+    t.detalle_lineas = detalle_lineas(resultado)
+    t.partidas = [_partida_modelo(p) for p in resultado.asiento.partidas] if resultado.asiento is not None else []
+    for columna, valor in columnas_de_tiempo(resultado).items():
+        setattr(t, columna, valor)
 
 
 class RepositorioSQL:
@@ -386,6 +432,7 @@ class RepositorioSQL:
                     id=uuid.uuid4(),
                     creado_en=recibida,
                     fecha_jornada=jornada_de(recibida, horario_vigente(sesion).hora_cierre),
+                    **columnas_de_tiempo(resultado),
                     numero_factura=factura.numero,
                     fecha=factura.fecha,
                     nit_adquirente=factura.adquirente.nit,
@@ -415,7 +462,13 @@ class RepositorioSQL:
                     )
                 recepcion = datos_recepcion(resultado, documento, canal)
                 sesion.add(nuevo_evento(t.id, TipoEvento.RECIBIDA, usuario_id, despues=recepcion))
-                sesion.add(nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado)))
+                if resultado.estado is EstadoTransaccion.EN_COLA_LLM:
+                    # El evento CLASIFICADA (y la notificación, si queda en alerta) los registra la cola al terminar.
+                    sesion.add(ColaLLMModel(transaccion_id=t.id, encolada_en=recibida, proximo_intento_en=recibida))
+                else:
+                    sesion.add(
+                        nuevo_evento(t.id, TipoEvento.CLASIFICADA, None, despues=datos_clasificacion(resultado))
+                    )
                 sesion.flush()
                 if resultado.estado is EstadoTransaccion.EN_ALERTA:
                     # RF04: en la misma transacción que la factura (o queda todo, o no queda nada).

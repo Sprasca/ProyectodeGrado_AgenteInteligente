@@ -69,6 +69,12 @@ def resultado_alerta_sin_asiento(catalogo: CatalogoPUC, numero: str) -> Resultad
     return r
 
 
+def resultado_en_cola(catalogo: CatalogoPUC, numero: str) -> ResultadoClasificacion:
+    """EN_COLA_LLM: las reglas no reconocen la línea y espera la sugerencia del LLM (como lo deja la recepción)."""
+    r = clasificar(factura(numero, ("Servicio de grúa para vehículos varados",)), catalogo)
+    return replace(r, estado=EstadoTransaccion.EN_COLA_LLM, asiento=None, motivos_alerta=(), confianza=Decimal("0"))
+
+
 def resultado_sin_numero(catalogo: CatalogoPUC) -> ResultadoClasificacion:
     """Factura cuyo documento no trae número: número provisional y EN_ALERTA (con asiento)."""
     r = clasificar(factura(numero_provisional()), catalogo, Decimal("0.80"))

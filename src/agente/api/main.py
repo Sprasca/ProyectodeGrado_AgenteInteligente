@@ -1,6 +1,7 @@
 """API del agente."""
 
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,8 @@ from ..application.clasificar_con_nlp import (
     invalidar_catalogo,
     procesar_carpeta,
 )
+from ..application.cola_llm import iniciar_trabajador
+from ..application.conocimiento import precalentar_en_segundo_plano
 from ..application.registrar_documento import clasificar_documento, guardar_documento
 from ..application.reportes import consolidar_reporte, estado_jornada, exportar_reporte
 from ..config import get_settings
@@ -80,7 +83,20 @@ validar_secreto(get_settings())
 # Los permisos están en agente.api.permisos.
 Autorizado = Depends(autorizar)
 
-app = FastAPI(title="Agente inteligente PUC", version="0.3.0")
+@asynccontextmanager
+async def _ciclo_de_vida(_: FastAPI):
+    # El modelo de embeddings se carga en segundo plano al arrancar (RF03: menos de 3 s por clasificación).
+    precalentar_en_segundo_plano(get_settings())
+    # Trabajador de la cola del LLM (si el vigilante también corre, el candado de la base deja trabajar a uno).
+    trabajador = iniciar_trabajador(get_settings())
+    yield
+    if trabajador is not None:
+        hilo, detener = trabajador
+        detener.set()
+        hilo.join(timeout=15)
+
+
+app = FastAPI(title="Agente inteligente PUC", version="0.3.0", lifespan=_ciclo_de_vida)
 # CORS solo para los orígenes de CORS_ORIGENES (vacío por defecto: ningún navegador de otro origen).
 app.add_middleware(
     CORSMiddleware,
@@ -169,8 +185,9 @@ app.add_exception_handler(ExportacionFallidaError, _manejador(500))
 
 @app.exception_handler(ConsolidacionBloqueadaError)
 def _consolidacion_bloqueada(_: Request, exc: ConsolidacionBloqueadaError) -> JSONResponse:
-    """RF06 1.a: informa el número de transacciones EN_ALERTA pendientes."""
-    return JSONResponse(status_code=409, content={"detail": str(exc), "pendientes": exc.pendientes})
+    """RF06 1.a: informa el número de transacciones EN_ALERTA pendientes y de facturas en la cola del LLM."""
+    contenido = {"detail": str(exc), "pendientes": exc.pendientes, "en_clasificacion": exc.en_clasificacion}
+    return JSONResponse(status_code=409, content=contenido)
 
 
 @app.exception_handler(DatosInvalidosError)
@@ -338,7 +355,9 @@ def clasificar_archivo(
             413, f"El archivo supera el tamaño máximo de {get_settings().tamano_maximo_documento_mb} MB."
         )
     try:
-        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp)
+        # Al guardar, la consulta al LLM se difiere a la cola: responde enseguida con EN_COLA_LLM y el id.
+        # Sin guardar (vista previa), la consulta es síncrona.
+        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp, diferir_llm=guardar)
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 

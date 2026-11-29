@@ -88,6 +88,19 @@ class RepositorioNotificacionesMemoria:
             "proximo_intento": ahora,
         }
 
+    def abierta(self, tipo: TipoNotificacion, claves: Iterable[str]) -> tuple[str, dict] | None:
+        """Como abierta_en_sesion en SQL: (clave, datos) de la abierta más reciente; None si no hay."""
+        claves = set(claves)
+        abiertas = [
+            r
+            for r in self._registros.values()
+            if r.atendida_en is None and r.causa.tipo is tipo and r.causa.clave in claves
+        ]
+        if not abiertas:
+            return None
+        r = max(abiertas, key=lambda r: (r.actualizada_en, r.id))
+        return r.causa.clave, dict(r.causa.datos)
+
     def atender_causa(self, tipos: TipoNotificacion | Iterable[TipoNotificacion], clave: str, resolucion: str) -> int:
         tipos = {tipos} if isinstance(tipos, TipoNotificacion) else set(tipos)
         marcadas = 0

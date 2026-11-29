@@ -13,7 +13,33 @@ os.environ["FUENTE_CATALOGO"] = "csv"
 os.environ["JWT_SECRETO"] = "secreto-solo-para-pruebas-0123456789-abcdefghijklmnop"
 os.environ["JWT_MINUTOS"] = "60"
 os.environ["CORS_ORIGENES"] = "http://permitido.test"
+# Nunca cargar (ni descargar) el modelo de embeddings real en las pruebas.
+os.environ["PRECALENTAR_EMBEDDINGS"] = "false"
+os.environ["COLA_LLM_TRABAJADOR"] = "false"  # ninguna prueba arranca el trabajador de la cola por su cuenta
 get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def sin_modelo_ni_groq_reales(monkeypatch):
+    """
+    Ninguna prueba descarga el modelo de embeddings ni llama a Groq: el contexto por defecto de la
+    clasificación inteligente usa embeddings falsos, una base de conocimiento vacía y un LLM que falla.
+    Las pruebas que necesitan otro contexto lo pasan explícitamente (clasificar_hibrido(..., contexto=...)).
+    """
+    from embeddings_falsos import EmbeddingsFalsos
+
+    import agente.application.clasificar_con_nlp as modulo
+    from agente.infrastructure.llm.groq_cliente import ErrorGroq
+
+    class BaseVacia:
+        def buscar(self, vector, k, cuentas):
+            return []
+
+    def sin_llm(_consultas):
+        raise ErrorGroq("el LLM está deshabilitado en las pruebas")
+
+    contexto = modulo.ContextoNLP(generador=EmbeddingsFalsos(), base=BaseVacia(), sugeridor=sin_llm)
+    monkeypatch.setattr(modulo, "contexto_por_defecto", lambda: contexto)
 
 
 @pytest.fixture
@@ -45,3 +71,24 @@ def como():
 
 # Atajos para las pruebas existentes de la API.
 CONTADOR, AUXILIAR, ADMIN = Rol.CONTADOR, Rol.AUXILIAR, Rol.ADMIN
+
+
+@pytest.fixture(autouse=True)
+def sin_modelo_de_embeddings_real(monkeypatch):
+    """
+    Ninguna prueba carga ni descarga el modelo de embeddings real: si algo pide el generador por defecto
+    (indexar, precalentar, clasificar), recibe uno que falla con un mensaje claro.
+    """
+    import agente.infrastructure.conocimiento.embeddings as embeddings
+
+    class Prohibido:
+        modelo = "prohibido-en-las-pruebas"
+
+        def vectores(self, textos):
+            raise embeddings.ErrorEmbeddings("el modelo de embeddings real está prohibido en las pruebas")
+
+        def precalentar(self):
+            self.vectores(["x"])
+
+    monkeypatch.setattr(embeddings, "generador_por_defecto", lambda: Prohibido())
+

@@ -137,6 +137,7 @@ class ResumenJornada:
     transacciones_sin_reporte: int
     # Recibidas en la jornada sin contar las RECHAZADAS (aprobadas, en alerta o ya en un reporte).
     transacciones_recibidas: int
+    en_clasificacion: int = 0  # EN_COLA_LLM: bloquean la consolidación como una alerta
 
     @property
     def parciales_vigentes(self) -> int:
@@ -162,7 +163,7 @@ def validar_nuevo_reporte(resumen: ResumenJornada, tipo: TipoReporte) -> int:
     Comprueba que la jornada admita un reporte de ese tipo y devuelve el cupo que ocupará.
     - JornadaCerradaError si ya tiene un cierre vigente.
     - LimiteDeReportesError si es un PARCIAL y ya hay 4 vigentes (el quinto cupo es del cierre).
-    - ConsolidacionBloqueadaError si hay transacciones EN_ALERTA en la jornada.
+    - ConsolidacionBloqueadaError si hay transacciones EN_ALERTA o EN_COLA_LLM en la jornada.
     """
     if resumen.cierre_id is not None:
         raise JornadaCerradaError(
@@ -179,8 +180,8 @@ def validar_nuevo_reporte(resumen: ResumenJornada, tipo: TipoReporte) -> int:
                 "quinto cupo es del reporte de cierre. Consolide el cierre a la hora de cierre o anule un parcial."
             )
         cupo = libres[0]
-    if resumen.alertas_pendientes:
-        raise ConsolidacionBloqueadaError(resumen.alertas_pendientes)
+    if resumen.alertas_pendientes or resumen.en_clasificacion:
+        raise ConsolidacionBloqueadaError(resumen.alertas_pendientes, resumen.en_clasificacion)
     return cupo
 
 
@@ -338,6 +339,7 @@ class EstadoJornada:
     cierre_id: uuid.UUID | None
     alertas_pendientes: int
     transacciones_sin_reporte: int
+    en_clasificacion: int  # facturas EN_COLA_LLM de la jornada
     puede_consolidar_parcial: bool
     puede_cerrar: bool
     puede_consolidar: bool
@@ -355,7 +357,9 @@ def estado_de_jornada(resumen: ResumenJornada, horario: Horario, ahora: datetime
         motivos.append(
             f"Hay {resumen.alertas_pendientes} transacción(es) en alerta en la jornada: el contador debe resolverlas."
         )
-    abierta = resumen.cierre_id is None and not resumen.alertas_pendientes
+    if resumen.en_clasificacion:
+        motivos.append(f"{resumen.en_clasificacion} facturas en clasificación (en la cola del LLM).")
+    abierta = resumen.cierre_id is None and not resumen.alertas_pendientes and not resumen.en_clasificacion
 
     puede_parcial = abierta and en_curso
     if en_curso and resumen.parciales_vigentes >= MAXIMO_PARCIALES:
@@ -387,6 +391,7 @@ def estado_de_jornada(resumen: ResumenJornada, horario: Horario, ahora: datetime
         cierre_id=resumen.cierre_id,
         alertas_pendientes=resumen.alertas_pendientes,
         transacciones_sin_reporte=resumen.transacciones_sin_reporte,
+        en_clasificacion=resumen.en_clasificacion,
         puede_consolidar_parcial=puede_parcial,
         puede_cerrar=puede_cerrar,
         puede_consolidar=puede_parcial or puede_cerrar,

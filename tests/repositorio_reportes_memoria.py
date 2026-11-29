@@ -77,6 +77,7 @@ class RepositorioReportesMemoria:
                 1 for t in transacciones if t.estado in ESTADOS_CONSOLIDABLES and t.reporte_id is None
             ),
             transacciones_recibidas=sum(1 for t in transacciones if t.estado is not EstadoTransaccion.RECHAZADA),
+            en_clasificacion=sum(1 for t in transacciones if t.estado is EstadoTransaccion.EN_COLA_LLM),
         )
 
     def consolidar(

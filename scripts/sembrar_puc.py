@@ -9,12 +9,19 @@ Uso:
     uv run python scripts/sembrar_puc.py
     uv run python scripts/sembrar_puc.py --forzar
     uv run python scripts/sembrar_puc.py --sincronizar
+    uv run python scripts/sembrar_puc.py --sin-indexar   # no vectoriza la base de conocimiento (RF03)
+
+Después de sembrar, vectoriza los fragmentos de la base de conocimiento que cambiaron (scripts/indexar_puc.py).
+Si el modelo de embeddings no está disponible, lo informa y la siembra queda hecha igual.
 """
 
 import argparse
 
+from agente.application.conocimiento import indexacion_por_defecto
 from agente.config import get_settings
+from agente.infrastructure.conocimiento.embeddings import ErrorEmbeddings
 from agente.infrastructure.db.repositorio import ResumenSiembra, sembrar_desde_csv
+from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
 
 
 def _informe(resumen: ResumenSiembra, forzar: bool, sincronizar: bool = False) -> str:
@@ -50,9 +57,21 @@ def main(argv: list[str] | None = None) -> ResumenSiembra:
         action="store_true",
         help='desactiva las reglas de origen "csv" que ya no están en reglas_ingreso.csv',
     )
+    parser.add_argument("--sin-indexar", action="store_true", help="no vectoriza la base de conocimiento del PUC")
     args = parser.parse_args(argv)
     resumen = sembrar_desde_csv(get_settings().directorio_puc, forzar=args.forzar, sincronizar=args.sincronizar)
     print(_informe(resumen, args.forzar, args.sincronizar))
+    if not args.sin_indexar:
+        try:
+            indexado = indexacion_por_defecto(get_settings())()
+            vectorizados = len(indexado.vectorizados)
+            total = vectorizados + indexado.al_dia
+            print(
+                f"Base de conocimiento: {vectorizados} fragmento(s) vectorizado(s), {indexado.al_dia} al día; "
+                f"{total} en total."
+            )
+        except (ErrorEmbeddings, RepositorioNoDisponibleError) as exc:
+            print(f"Base de conocimiento sin actualizar: {exc} Ejecute scripts/indexar_puc.py cuando se pueda.")
     return resumen
 
 
