@@ -12,7 +12,7 @@ import logging
 import uuid
 from datetime import UTC, date, datetime
 
-from ..domain.enums import TipoReporte
+from ..domain.enums import EstadoReporte, TipoReporte
 from ..domain.errors import (
     ConsolidacionBloqueadaError,
     ConsolidacionInconsistenteError,
@@ -28,7 +28,7 @@ from ..domain.notificaciones import (
     causa_descuadre,
     causa_exportacion_fallida,
 )
-from ..domain.reportes import EstadoJornada, ReporteDiario, estado_de_jornada
+from ..domain.reportes import ArchivoExportado, EstadoJornada, EventoReporte, ReporteDiario, estado_de_jornada
 from . import dependencias
 from .puertos.notificaciones import RepositorioNotificaciones
 from .puertos.reportes import GeneradorArchivo, RepositorioReportes
@@ -161,3 +161,31 @@ def exportar_reporte(
         "Reporte %s exportado por el usuario %s (SHA-256 %s).", reporte.id, usuario_id, reporte.archivo_sha256
     )
     return reporte
+
+
+def listar_reportes(
+    repositorio: RepositorioReportes, estado: EstadoReporte | None = None, fecha_jornada: date | None = None
+) -> list[ReporteDiario]:
+    return repositorio.listar(estado, fecha_jornada)
+
+
+def obtener_reporte(repositorio: RepositorioReportes, id_reporte: uuid.UUID) -> ReporteDiario | None:
+    """Totales por cuenta y subcuenta, número de transacciones y valor total (RF07 paso 2)."""
+    return repositorio.obtener(id_reporte)
+
+
+def eventos_reporte(repositorio: RepositorioReportes, id_reporte: uuid.UUID) -> list[EventoReporte]:
+    """Cambios de estado: quién (None si fue el cierre programado), cuándo y por qué."""
+    return repositorio.eventos(id_reporte)
+
+
+def archivo_exportado(repositorio: RepositorioReportes, id_reporte: uuid.UUID) -> ArchivoExportado | None:
+    """El XML exportado, para cargarlo en el ERP (None si el reporte no se ha exportado)."""
+    return repositorio.archivo(id_reporte)
+
+
+def anular_reporte(
+    repositorio: RepositorioReportes, id_reporte: uuid.UUID, *, motivo: str, usuario_id: int | None
+) -> ReporteDiario:
+    """CONSOLIDADO → ANULADO con motivo (mínimo 10 caracteres); libera sus transacciones. EXPORTADO → error."""
+    return repositorio.anular(id_reporte, motivo=motivo, usuario_id=usuario_id)

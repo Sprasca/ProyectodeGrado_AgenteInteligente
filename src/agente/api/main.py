@@ -16,6 +16,11 @@ from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, ConfigDict
 
 from .. import composicion
+from ..application import bandeja, transacciones
+from ..application import catalogo as catalogo_casos
+from ..application import jornada as jornada_casos
+from ..application import reportes as reportes_casos
+from ..application import usuarios as usuarios_casos
 from ..application.carpetas import carpeta_permitida
 from ..application.clasificar_con_nlp import catalogo_por_defecto, procesar_carpeta
 from ..application.cola_llm import iniciar_trabajador
@@ -73,6 +78,7 @@ validar_secreto(get_settings())
 # Toda ruta exige un token válido (401) y el permiso de su rol (403), excepto /salud y /auth/token.
 # Los permisos están en agente.api.permisos.
 Autorizado = Depends(autorizar)
+
 
 @asynccontextmanager
 async def _ciclo_de_vida(_: FastAPI):
@@ -318,7 +324,7 @@ def salud() -> dict:
 @app.post("/auth/token")
 def emitir_token(formulario: Annotated[OAuth2PasswordRequestForm, Depends()], usuarios: RepoUsuarios) -> dict:
     """OAuth2 con contraseña (campos username y password). 401 si no coinciden o el usuario está inactivo."""
-    usuario = usuarios.autenticar(formulario.username, formulario.password)
+    usuario = usuarios_casos.autenticar(usuarios, formulario.username, formulario.password)
     if usuario is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Usuario o contraseña incorrectos.", headers={"WWW-Authenticate": "Bearer"}
@@ -384,12 +390,12 @@ def clasificar_carpeta(solicitud: SolicitudCarpeta, catalogo: Catalogo):
 
 @app.get("/transacciones", dependencies=[Autorizado])
 def listar_transacciones(repositorio: Repositorio, estado: EstadoTransaccion | None = None):
-    return jsonable_encoder(repositorio.listar(estado))
+    return jsonable_encoder(transacciones.listar_transacciones(repositorio, estado))
 
 
 @app.get("/transacciones/{id_transaccion}", dependencies=[Autorizado])
 def obtener_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio):
-    transaccion = repositorio.obtener(id_transaccion)
+    transaccion = transacciones.obtener_transaccion(repositorio, id_transaccion)
     if transaccion is None:
         raise HTTPException(404, f"No existe la transacción {id_transaccion}.")
     return jsonable_encoder(transaccion)
@@ -401,11 +407,11 @@ _TIPO_MIME = {TipoDocumento.XML: "application/xml", TipoDocumento.PDF: "applicat
 @app.get("/transacciones/{id_transaccion}/documento", dependencies=[Autorizado])
 def documento_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio) -> Response:
     """El archivo original tal como se recibió. Su SHA-256 va en la cabecera X-Contenido-SHA256."""
-    documento = repositorio.documento(id_transaccion)
+    documento = transacciones.documento_original(repositorio, id_transaccion)
     if documento is None:
         raise HTTPException(404, f"La transacción {id_transaccion} no tiene documento original guardado.")
     ascii_seguro = documento.nombre_archivo.encode("ascii", "ignore").decode().replace('"', "") or "documento"
-    disposicion = f'attachment; filename="{ascii_seguro}"; filename*=UTF-8\'\'{quote(documento.nombre_archivo)}'
+    disposicion = f"attachment; filename=\"{ascii_seguro}\"; filename*=UTF-8''{quote(documento.nombre_archivo)}"
     return Response(
         content=documento.contenido,
         media_type=_TIPO_MIME[documento.tipo],
@@ -420,7 +426,7 @@ def documento_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio) -
 @app.get("/transacciones/{id_transaccion}/eventos", dependencies=[Autorizado])
 def eventos_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio):
     """Trazabilidad: quién hizo qué y cuándo, del evento más antiguo al más reciente."""
-    return jsonable_encoder(repositorio.eventos(id_transaccion))
+    return jsonable_encoder(transacciones.eventos_transaccion(repositorio, id_transaccion))
 
 
 @app.post("/transacciones/{id_transaccion}/aprobar")
@@ -432,7 +438,8 @@ def aprobar_transaccion(
 ):
     """El cuerpo es opcional: {"motivo": "..."}."""
     motivo = solicitud.motivo if solicitud is not None else None
-    return jsonable_encoder(repositorio.aprobar(id_transaccion, usuario_id=usuario.id, motivo=motivo))
+    aprobada = transacciones.aprobar_transaccion(repositorio, id_transaccion, usuario_id=usuario.id, motivo=motivo)
+    return jsonable_encoder(aprobada)
 
 
 @app.post("/transacciones/{id_transaccion}/corregir")
@@ -441,7 +448,9 @@ def corregir_transaccion(
 ):
     partidas = [Partida(p.cuenta, p.naturaleza, p.valor, p.descripcion) for p in solicitud.partidas]
     return jsonable_encoder(
-        repositorio.corregir(id_transaccion, partidas, motivo=solicitud.motivo, usuario_id=usuario.id)
+        transacciones.corregir_transaccion(
+            repositorio, id_transaccion, partidas, motivo=solicitud.motivo, usuario_id=usuario.id
+        )
     )
 
 
@@ -450,7 +459,10 @@ def rechazar_transaccion(
     id_transaccion: uuid.UUID, solicitud: SolicitudRechazo, usuario: UsuarioAutorizado, repositorio: Repositorio
 ):
     """EN_ALERTA o APROBADA_AUTOMATICA → RECHAZADA (final). Motivo de al menos 10 caracteres."""
-    return jsonable_encoder(repositorio.rechazar(id_transaccion, motivo=solicitud.motivo, usuario_id=usuario.id))
+    rechazada = transacciones.rechazar_transaccion(
+        repositorio, id_transaccion, motivo=solicitud.motivo, usuario_id=usuario.id
+    )
+    return jsonable_encoder(rechazada)
 
 
 # --- Catálogo administrado por el contador (RF09) ------------------------------------------
@@ -458,23 +470,23 @@ def rechazar_transaccion(
 
 @app.get("/catalogo/cuentas", dependencies=[Autorizado])
 def listar_cuentas(repositorio: RepoCatalogo):
-    return jsonable_encoder(repositorio.listar_cuentas())
+    return jsonable_encoder(catalogo_casos.listar_cuentas(repositorio))
 
 
 @app.post("/catalogo/cuentas", status_code=status.HTTP_201_CREATED, dependencies=[Autorizado])
 def crear_cuenta(cuenta: CuentaEntrada, repositorio: RepoCatalogo):
     """Código repetido → 409. Datos inválidos → 422. Las cuentas no se borran."""
-    return jsonable_encoder(repositorio.crear_cuenta(cuenta.codigo, cuenta.nombre, cuenta.naturaleza))
+    return jsonable_encoder(catalogo_casos.crear_cuenta(repositorio, cuenta.codigo, cuenta.nombre, cuenta.naturaleza))
 
 
 @app.get("/reglas", dependencies=[Autorizado])
 def listar_reglas(repositorio: RepoCatalogo, activa: bool | None = None):
-    return jsonable_encoder(repositorio.listar_reglas(activa))
+    return jsonable_encoder(catalogo_casos.listar_reglas(repositorio, activa))
 
 
 @app.get("/reglas/{codigo}", dependencies=[Autorizado])
 def obtener_regla(codigo: str, repositorio: RepoCatalogo):
-    regla = repositorio.obtener_regla(codigo)
+    regla = catalogo_casos.obtener_regla(repositorio, codigo)
     if regla is None:
         raise HTTPException(404, f"No existe la regla {codigo}.")
     return jsonable_encoder(regla)
@@ -484,7 +496,8 @@ def obtener_regla(codigo: str, repositorio: RepoCatalogo):
 def crear_regla(regla: ReglaEntrada, usuario: UsuarioAutorizado, repositorio: RepoCatalogo, confirmar: bool = False):
     """Errores → 422. Advertencias de conflicto sin confirmar=true → 409 (no guarda)."""
     nueva = ReglaIngreso(regla.codigo, regla.cuenta_ingreso, tuple(regla.palabras_clave), regla.descripcion)
-    return _regla_respuesta(repositorio.crear_regla(nueva, confirmar=confirmar, usuario=usuario.nombre_usuario))
+    guardada = catalogo_casos.crear_regla(repositorio, nueva, confirmar=confirmar, usuario=usuario.nombre_usuario)
+    return _regla_respuesta(guardada)
 
 
 @app.put("/reglas/{codigo}")
@@ -494,7 +507,8 @@ def editar_regla(
     """Como POST /reglas. El código de una regla no se puede cambiar."""
     if regla.codigo is not None and regla.codigo.strip() != codigo:
         raise HTTPException(422, "El código de una regla no se puede cambiar.")
-    guardada = repositorio.editar_regla(
+    guardada = catalogo_casos.editar_regla(
+        repositorio,
         codigo,
         regla.cuenta_ingreso,
         regla.palabras_clave,
@@ -507,17 +521,17 @@ def editar_regla(
 
 @app.post("/reglas/{codigo}/activar")
 def activar_regla(codigo: str, usuario: UsuarioAutorizado, repositorio: RepoCatalogo):
-    return jsonable_encoder(repositorio.activar_regla(codigo, usuario=usuario.nombre_usuario))
+    return jsonable_encoder(catalogo_casos.activar_regla(repositorio, codigo, usuario=usuario.nombre_usuario))
 
 
 @app.post("/reglas/{codigo}/desactivar")
 def desactivar_regla(codigo: str, usuario: UsuarioAutorizado, repositorio: RepoCatalogo):
-    return jsonable_encoder(repositorio.desactivar_regla(codigo, usuario=usuario.nombre_usuario))
+    return jsonable_encoder(catalogo_casos.desactivar_regla(repositorio, codigo, usuario=usuario.nombre_usuario))
 
 
 @app.get("/reglas/{codigo}/historial", dependencies=[Autorizado])
 def historial_regla(codigo: str, repositorio: RepoCatalogo):
-    return jsonable_encoder(repositorio.historial(codigo))
+    return jsonable_encoder(catalogo_casos.historial_regla(repositorio, codigo))
 
 
 # --- Reportes de transacciones diarias (RF06, RF07) ------------------------------------------
@@ -541,7 +555,7 @@ def consolidar(
     solicitud = solicitud or SolicitudConsolidacion()
     reporte = consolidar_reporte(
         reportes,
-        horarios.vigente(),
+        jornada_casos.horario_vigente(horarios),
         usuario_id=usuario.id,
         tipo=solicitud.tipo,
         fecha_jornada=solicitud.fecha_jornada,
@@ -552,7 +566,7 @@ def consolidar(
 
 @app.get("/reportes", dependencies=[Autorizado])
 def listar_reportes(reportes: RepoReportes, estado: EstadoReporte | None = None, fecha_jornada: date | None = None):
-    return jsonable_encoder(reportes.listar(estado, fecha_jornada))
+    return jsonable_encoder(reportes_casos.listar_reportes(reportes, estado, fecha_jornada))
 
 
 # Las rutas fijas van antes de /reportes/{id_reporte}, que si no las tomaría como un id.
@@ -562,18 +576,18 @@ def jornada(reportes: RepoReportes, horarios: RepoHorario, fecha: date | None = 
     La jornada (por defecto, la en curso): horario, cuántos reportes lleva, si tiene cierre, alertas
     pendientes y si se puede consolidar un parcial o el cierre (con los motivos si no).
     """
-    return jsonable_encoder(estado_jornada(reportes, horarios.vigente(), fecha_jornada=fecha))
+    return jsonable_encoder(estado_jornada(reportes, jornada_casos.horario_vigente(horarios), fecha_jornada=fecha))
 
 
 @app.get("/reportes/horario", dependencies=[Autorizado])
 def consultar_horario(horarios: RepoHorario):
-    return _horario_respuesta(horarios.vigente())
+    return _horario_respuesta(jornada_casos.horario_vigente(horarios))
 
 
 @app.get("/reportes/horario/historial", dependencies=[Autorizado])
 def historial_horario(horarios: RepoHorario):
     """Todos los horarios con quién los fijó y cuándo, del más reciente al más antiguo."""
-    return [_horario_respuesta(h) for h in horarios.historial()]
+    return [_horario_respuesta(h) for h in jornada_casos.historial_horarios(horarios)]
 
 
 @app.put("/reportes/horario")
@@ -584,13 +598,13 @@ def cambiar_horario(entrada: HorarioEntrada, usuario: UsuarioAutorizado, horario
     """
     apertura = hora_hhmm(entrada.hora_apertura, "La hora de apertura")
     cierre = hora_hhmm(entrada.hora_cierre, "La hora de cierre")
-    return _horario_respuesta(horarios.cambiar(apertura, cierre, usuario_id=usuario.id))
+    return _horario_respuesta(jornada_casos.cambiar_horario(horarios, apertura, cierre, usuario_id=usuario.id))
 
 
 @app.get("/reportes/{id_reporte}", dependencies=[Autorizado])
 def obtener_reporte(id_reporte: uuid.UUID, reportes: RepoReportes):
     """Totales por cuenta y subcuenta, número de transacciones y valor total (RF07 paso 2)."""
-    reporte = reportes.obtener(id_reporte)
+    reporte = reportes_casos.obtener_reporte(reportes, id_reporte)
     if reporte is None:
         raise HTTPException(404, f"No existe el reporte {id_reporte}.")
     return jsonable_encoder(reporte)
@@ -599,7 +613,7 @@ def obtener_reporte(id_reporte: uuid.UUID, reportes: RepoReportes):
 @app.get("/reportes/{id_reporte}/eventos", dependencies=[Autorizado])
 def eventos_reporte(id_reporte: uuid.UUID, reportes: RepoReportes):
     """Cambios de estado: quién (null si fue el cierre programado), cuándo y por qué."""
-    return jsonable_encoder(reportes.eventos(id_reporte))
+    return jsonable_encoder(reportes_casos.eventos_reporte(reportes, id_reporte))
 
 
 @app.post("/reportes/{id_reporte}/exportar")
@@ -617,7 +631,7 @@ def exportar(
 @app.get("/reportes/{id_reporte}/xml", dependencies=[Autorizado])
 def descargar_xml(id_reporte: uuid.UUID, reportes: RepoReportes) -> Response:
     """El XML exportado, para cargarlo en el ERP. Su SHA-256 va en la cabecera X-Contenido-SHA256."""
-    archivo = reportes.archivo(id_reporte)
+    archivo = reportes_casos.archivo_exportado(reportes, id_reporte)
     if archivo is None:
         raise HTTPException(404, f"El reporte {id_reporte} no ha sido exportado.")
     return Response(
@@ -634,7 +648,9 @@ def descargar_xml(id_reporte: uuid.UUID, reportes: RepoReportes) -> Response:
 @app.post("/reportes/{id_reporte}/anular")
 def anular(id_reporte: uuid.UUID, solicitud: SolicitudAnulacion, usuario: UsuarioAutorizado, reportes: RepoReportes):
     """CONSOLIDADO → ANULADO con motivo (mínimo 10 caracteres). Libera sus transacciones. EXPORTADO → 409."""
-    return jsonable_encoder(reportes.anular(id_reporte, motivo=solicitud.motivo, usuario_id=usuario.id))
+    return jsonable_encoder(
+        reportes_casos.anular_reporte(reportes, id_reporte, motivo=solicitud.motivo, usuario_id=usuario.id)
+    )
 
 
 # --- Notificaciones (RF04): cada usuario solo ve, lee y atiende las suyas ------------------------------
@@ -649,24 +665,24 @@ def listar_notificaciones(
     usuario: UsuarioAutorizado, notificaciones: RepoNotificaciones, no_leidas: bool = False, no_atendidas: bool = False
 ):
     """Las del usuario autenticado, de la más reciente a la más antigua. Filtros opcionales."""
-    vistas = notificaciones.listar(usuario.id, no_leidas=no_leidas, no_atendidas=no_atendidas)
+    vistas = bandeja.listar_notificaciones(notificaciones, usuario.id, no_leidas=no_leidas, no_atendidas=no_atendidas)
     return [_notificacion_respuesta(n) for n in vistas]
 
 
 @app.get("/notificaciones/no-leidas/total")
 def total_no_leidas(usuario: UsuarioAutorizado, notificaciones: RepoNotificaciones) -> dict:
-    return {"no_leidas": notificaciones.contar_no_leidas(usuario.id)}
+    return {"no_leidas": bandeja.contar_no_leidas(notificaciones, usuario.id)}
 
 
 @app.post("/notificaciones/leer-todas")
 def leer_todas(usuario: UsuarioAutorizado, notificaciones: RepoNotificaciones) -> dict:
-    return {"marcadas": notificaciones.leer_todas(usuario.id)}
+    return {"marcadas": bandeja.leer_todas(notificaciones, usuario.id)}
 
 
 @app.post("/notificaciones/{id_notificacion}/leer")
 def leer_notificacion(id_notificacion: int, usuario: UsuarioAutorizado, notificaciones: RepoNotificaciones):
     """Marca leída su copia. Una notificación de otro usuario responde 404."""
-    return _notificacion_respuesta(notificaciones.leer(usuario.id, id_notificacion))
+    return _notificacion_respuesta(bandeja.leer_notificacion(notificaciones, usuario.id, id_notificacion))
 
 
 @app.post("/notificaciones/{id_notificacion}/atender")
@@ -677,7 +693,7 @@ def atender_notificacion(id_notificacion: int, usuario: UsuarioAutorizado, notif
     cierre, exportación fallida, directorio no disponible) responden 409: se atienden resolviendo su causa.
     Una copia informativa (el auxiliar en una transacción en alerta) también responde 409. De otro usuario → 404.
     """
-    return _notificacion_respuesta(notificaciones.atender(usuario.id, id_notificacion))
+    return _notificacion_respuesta(bandeja.atender_notificacion(notificaciones, usuario.id, id_notificacion))
 
 
 # --- Usuarios (solo ADMIN) -------------------------------------------------------------------
@@ -685,14 +701,14 @@ def atender_notificacion(id_notificacion: int, usuario: UsuarioAutorizado, notif
 
 @app.get("/usuarios", dependencies=[Autorizado])
 def listar_usuarios(usuarios: RepoUsuarios):
-    return jsonable_encoder(usuarios.listar())
+    return jsonable_encoder(usuarios_casos.listar_usuarios(usuarios))
 
 
 @app.post("/usuarios", status_code=status.HTTP_201_CREATED, dependencies=[Autorizado])
 def crear_usuario(usuario: UsuarioEntrada, usuarios: RepoUsuarios):
     """Nombre repetido → 409. Datos inválidos (p. ej. contraseña de menos de 8 caracteres) → 422."""
-    creado = usuarios.crear(
-        usuario.nombre_usuario, usuario.nombre_completo, usuario.contrasena, usuario.rol, email=usuario.email
+    creado = usuarios_casos.crear_usuario(
+        usuarios, usuario.nombre_usuario, usuario.nombre_completo, usuario.contrasena, usuario.rol, usuario.email
     )
     return jsonable_encoder(creado)
 
@@ -705,7 +721,8 @@ def actualizar_usuario(id_usuario: int, cambios: UsuarioEdicion, usuarios: RepoU
     """
     if cambios.rol is None and cambios.activo is None and cambios.nombre_completo is None and cambios.email is None:
         raise HTTPException(422, "Envíe al menos uno de: rol, activo, nombre_completo, email.")
-    actualizado = usuarios.actualizar(
+    actualizado = usuarios_casos.actualizar_usuario(
+        usuarios,
         id_usuario,
         rol=cambios.rol,
         activo=cambios.activo,
