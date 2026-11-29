@@ -19,7 +19,8 @@ from decimal import Decimal
 
 from .asiento import Partida
 from .enums import CondicionPago, Naturaleza
-from .factura import CODIGO_IVA, MEDIO_PAGO_EFECTIVO, AjusteValor, Factura
+from .errors import CuentaNoExisteError
+from .factura import CODIGO_INC, CODIGO_IVA, MEDIO_PAGO_EFECTIVO, AjusteValor, Factura, Impuesto
 from .puc import CatalogoPUC
 
 CERO = Decimal("0")
@@ -127,6 +128,8 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
       condición (530530, 530535), no en la factura.
     - IVA: en la cuenta de IVA por venta de bienes (24100501) o de servicios (24100502) según la cuenta de ingreso
       de la línea, una partida por tarifa. Las líneas exentas o excluidas no generan partida.
+    - INC: en la cuenta del rol "inc" (241010, decisión del contador); si el catálogo no la tiene, sin asiento.
+      Otro tributo: sin asiento (el agente no lo contabiliza).
     - Cargos al pie, anticipos y redondeo: el catálogo no tiene cuenta (decisión del contador): sin asiento.
     """
     bloqueos: list[str] = []
@@ -160,30 +163,58 @@ def armar_asiento(factura: Factura, catalogo: CatalogoPUC, cuentas: Mapping[str,
     avisos += [_aviso_condicionado("Al pie", a) for a in factura.ajustes_pie if a.condicionado]
     bloqueos += _importes_sin_cuenta(factura)
 
-    # IVA: por línea si la factura lo informa por línea; si no, el de la factura, si todas las líneas son del
-    # mismo tipo (bienes o servicios).
+    # Impuestos: por línea si la factura los informa por línea; si no, los de la factura. El IVA de la factura
+    # solo se puede asignar si todas las líneas son del mismo tipo (bienes o servicios).
+    inc_sin_cuenta = CERO
+    otros: dict[str, Decimal] = {}
+
+    def registrar(imp: Impuesto, bienes: bool) -> None:
+        nonlocal inc_sin_cuenta
+        if not imp.valor:
+            return  # exenta o excluida: sin partida
+        if imp.codigo == CODIGO_IVA:
+            descripcion = f"IVA{_porcentaje(imp.porcentaje)} {_tipo(bienes)}"
+            credito.sumar(catalogo.cuenta_iva(bienes), Naturaleza.CREDITO, imp.valor, descripcion)
+        elif imp.codigo == CODIGO_INC:
+            try:
+                cuenta_inc = catalogo.resolver("inc")
+            except CuentaNoExisteError:
+                inc_sin_cuenta += imp.valor
+                return
+            credito.sumar(cuenta_inc, Naturaleza.CREDITO, imp.valor, f"INC{_porcentaje(imp.porcentaje)}")
+        else:
+            otros[imp.codigo] = otros.get(imp.codigo, CERO) + imp.valor
+
     if any(linea.impuestos for linea in factura.lineas):
         for linea in factura.lineas:
             cuenta = cuentas.get(linea.id)
-            if cuenta is None:
-                continue
-            bienes = catalogo.es_ingreso_de_bienes(cuenta)
-            for imp in linea.impuestos:
-                if imp.codigo == CODIGO_IVA:
-                    descripcion = f"IVA{_porcentaje(imp.porcentaje)} {_tipo(bienes)}"
-                    credito.sumar(catalogo.cuenta_iva(bienes), Naturaleza.CREDITO, imp.valor, descripcion)
-    elif ivas := [i for i in factura.impuestos if i.codigo == CODIGO_IVA and i.valor]:
+            if cuenta is not None:
+                for imp in linea.impuestos:
+                    registrar(imp, catalogo.es_ingreso_de_bienes(cuenta))
+    else:
         tipos = {catalogo.es_ingreso_de_bienes(c) for c in cuentas.values()}
-        if len(tipos) > 1:
-            bloqueos.append(
-                "La factura vende bienes y servicios y no informa el IVA de cada línea: no se puede separar entre "
-                f"{catalogo.cuenta_iva(True)} (venta de bienes) y {catalogo.cuenta_iva(False)} (venta de servicios)."
-            )
-        elif tipos:
-            bienes = tipos.pop()
-            for imp in ivas:
-                descripcion = f"IVA{_porcentaje(imp.porcentaje)} {_tipo(bienes)}"
-                credito.sumar(catalogo.cuenta_iva(bienes), Naturaleza.CREDITO, imp.valor, descripcion)
+        for imp in factura.impuestos:
+            if imp.codigo == CODIGO_IVA and imp.valor and len(tipos) > 1:
+                bloqueos.append(
+                    "La factura vende bienes y servicios y no informa el IVA de cada línea: no se puede separar "
+                    f"entre {catalogo.cuenta_iva(True)} (venta de bienes) y {catalogo.cuenta_iva(False)} "
+                    "(venta de servicios)."
+                )
+                break
+        else:
+            for imp in factura.impuestos:
+                registrar(imp, next(iter(tipos), True))
+    if inc_sin_cuenta:
+        bloqueos.append(
+            f"La factura trae impuesto nacional al consumo (INC) por {inc_sin_cuenta} y el catálogo no tiene cuenta "
+            "para él (decisión del contador: por ejemplo, 241010 Impuesto nacional al consumo, de naturaleza "
+            "CREDITO, en data/puc/cuentas_ventas.csv)."
+        )
+    for codigo, valor in sorted(otros.items()):
+        bloqueos.append(
+            f"La factura trae el tributo con código {codigo} por {valor}: el agente no lo contabiliza (decisión del "
+            "contador)."
+        )
 
     if not ingresos:
         return PropuestaAsiento((), tuple(bloqueos))

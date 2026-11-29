@@ -99,6 +99,9 @@ class CatalogoPUC:
         # El catálogo del experto separa el IVA por venta de bienes y de servicios.
         "iva_bienes": (("24100501", "241005", "2408"), ("impuesto al valor", "iva")),
         "iva_servicios": (("24100502", "241005", "2408"), ("impuesto al valor", "iva")),
+        # Impuesto nacional al consumo: el catálogo del experto no tiene cuenta (decisión del contador; propuesta
+        # 241010). Mientras no exista, una factura con INC queda EN_ALERTA sin asiento.
+        "inc": (("241010",), ("impuesto nacional al consumo", "impoconsumo")),
         # Descuento comercial en la factura (venta de bienes).
         "descuentos_ventas": (("4175",), ("rebajas y descuentos en venta", "devoluciones en ventas")),
     }

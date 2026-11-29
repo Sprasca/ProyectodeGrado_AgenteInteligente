@@ -8,8 +8,9 @@ import pytest
 
 from agente.domain.asiento_venta import verificar_cuadre
 from agente.domain.clasificador import clasificar
-from agente.domain.enums import EstadoTransaccion
+from agente.domain.enums import EstadoTransaccion, Naturaleza
 from agente.domain.factura import AjusteValor, Impuesto
+from agente.domain.puc import CatalogoPUC, CuentaPUC
 from agente.infrastructure.dian.parser import parsear_xml
 
 FASE_6B = Path(__file__).resolve().parents[1] / "fixtures" / "fase6b"
@@ -181,3 +182,39 @@ def test_cargos_al_pie_y_anticipos_sin_cuenta_van_a_alerta_sin_asiento(catalogo,
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
     assert any(texto in m for m in resultado.motivos_alerta)
+
+
+def test_e_el_inc_sin_cuenta_en_el_catalogo_va_a_alerta_sin_asiento(catalogo):
+    resultado = clasificar(_factura("e_inc.xml"), catalogo)
+    assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
+    assert any(
+        "impuesto nacional al consumo (INC) por 8000.00 y el catálogo no tiene cuenta" in m
+        for m in resultado.motivos_alerta
+    )
+
+
+def test_e_con_la_cuenta_241010_en_el_catalogo_el_inc_se_registra(catalogo):
+    con_inc = CatalogoPUC(
+        [*catalogo.cuentas, CuentaPUC("241010", "Impuesto nacional al consumo", Naturaleza.CREDITO)],
+        list(catalogo.reglas),
+    )
+    _, partidas = _asiento(con_inc, _factura("e_inc.xml"))
+    assert partidas == [
+        ("1105", D, Decimal("108000.00"), "Cobro factura FV-6B-E"),
+        ("4140", C, Decimal("100000.00"), "Ingreso por venta"),
+        ("241010", C, Decimal("8000.00"), "INC 8 %"),
+    ]
+
+
+def test_otro_tributo_va_a_alerta_sin_asiento(catalogo):
+    factura = _factura("d_servicios_iva.xml")
+    linea = replace(factura.lineas[0], impuestos=(*factura.lineas[0].impuestos, Impuesto("03", Decimal("1000.00"))))
+    factura = replace(
+        factura,
+        lineas=(linea,),
+        impuestos=(*factura.impuestos, Impuesto("03", Decimal("1000.00"))),
+        total_a_pagar=Decimal("596000.00"),
+    )
+    resultado = clasificar(factura, catalogo)
+    assert resultado.asiento is None
+    assert any("tributo con código 03 por 1000.00" in m for m in resultado.motivos_alerta)
