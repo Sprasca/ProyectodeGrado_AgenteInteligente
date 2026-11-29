@@ -67,7 +67,7 @@ ESPECIFICACIONES: dict[TipoNotificacion, Especificacion] = {
     TipoNotificacion.ERROR_RECEPCION: Especificacion(T, ((ADMIN, False),), False),
     # Un correo que no se pudo enviar no se avisa por correo (evita un ciclo): solo en la bandeja.
     TipoNotificacion.CORREO_NO_ENVIADO: Especificacion(T, ((ADMIN, False),), False, por_correo=False),
-    # La de clave inválida queda atendida sola cuando Groq vuelve a responder; el ADMIN también puede atenderlas.
+    # La de clave inválida queda atendida sola cuando el LLM vuelve a responder; el ADMIN también puede atenderlas.
     TipoNotificacion.LLM_NO_DISPONIBLE: Especificacion(T, ((ADMIN, False),), False),
 }
 
@@ -397,33 +397,60 @@ def _sin_sugerencia_por_pausa(cuantas: int) -> str:
     return f" Hasta ahora {facturas} de la cola sin sugerencia por esta pausa."
 
 
-def causa_llm_clave_invalida(error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+def _proveedor(datos: Mapping[str, Any]) -> dict[str, str]:
+    """El proveedor del LLM y sus variables de configuración, tal como los informó el adaptador."""
+    return {k: str(datos.get(k, "")) for k in ("proveedor", "variable_clave", "variable_modelo")}
+
+
+def causa_llm_clave_invalida(
+    error: str, numero_factura: str, sin_sugerencia: int = 0, *, proveedor: str = "", variable_clave: str = ""
+) -> Causa:
     """
-    401 de Groq: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta, con el
-    conteo de las facturas que salieron sin sugerencia por la pausa (no una notificación por factura).
+    401 del proveedor del LLM: la cola completa queda en pausa (se vuelve a probar cada minuto). Una sola abierta,
+    con el conteo de las facturas que salieron sin sugerencia por la pausa (no una notificación por factura).
+    El proveedor y la variable de la clave los informa el adaptador del LLM (el dominio no los conoce).
     """
+    quien = proveedor or "El proveedor del LLM"
+    variable = f" ({variable_clave})" if variable_clave else ""
     mensaje = (
-        f"ALERTA TÉCNICA: Groq rechazó la clave (GROQ_API_KEY): {error} La cola del LLM está en pausa y se vuelve a "
+        f"ALERTA TÉCNICA: {quien} rechazó la clave{variable}: {error} La cola del LLM está en pausa y se vuelve a "
         f"probar cada minuto (primera factura en espera: {numero_factura}). Corrija la clave en el archivo .env: "
         "el siguiente intento la vuelve a leer, sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas "
         "en cola pasan juntas a alerta sin sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
         f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
     )
-    datos = {"error": error, "numero_factura": numero_factura, "facturas_sin_sugerencia": sin_sugerencia}
+    datos = {
+        "error": error,
+        "numero_factura": numero_factura,
+        "facturas_sin_sugerencia": sin_sugerencia,
+        "proveedor": proveedor,
+        "variable_clave": variable_clave,
+    }
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_CLAVE_INVALIDA, mensaje, datos)
 
 
 CLAVE_LLM_MODELO_NO_DISPONIBLE = "llm:modelo-no-disponible"
-# Las alertas de configuración de Groq: quedan atendidas solas cuando Groq vuelve a responder.
+# Las alertas de configuración del LLM: quedan atendidas solas cuando el LLM vuelve a responder.
 CLAVES_LLM_CONFIGURACION = (CLAVE_LLM_CLAVE_INVALIDA, CLAVE_LLM_MODELO_NO_DISPONIBLE)
 
 
-def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str, sin_sugerencia: int = 0) -> Causa:
+def causa_llm_modelo_no_disponible(
+    modelo: str,
+    error: str,
+    numero_factura: str,
+    sin_sugerencia: int = 0,
+    *,
+    proveedor: str = "",
+    variable_modelo: str = "",
+) -> Causa:
     """404 model_not_found: como la clave inválida (una sola abierta, con el conteo de las que salieron)."""
+    de_quien = f"de {proveedor}" if proveedor else "del LLM"
+    configurado = f"{modelo}, {variable_modelo}" if variable_modelo else modelo
+    corrija = variable_modelo or "el modelo"
     mensaje = (
-        f"ALERTA TÉCNICA: el modelo de Groq configurado ({modelo}, GROQ_MODELO) no está disponible: {error} La cola "
+        f"ALERTA TÉCNICA: el modelo {de_quien} configurado ({configurado}) no está disponible: {error} La cola "
         f"del LLM está en pausa y se vuelve a probar cada minuto (primera factura en espera: {numero_factura}). "
-        "Corrija GROQ_MODELO en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
+        f"Corrija {corrija} en el archivo .env con un modelo de la cuenta: el siguiente intento lo vuelve a leer, "
         "sin reiniciar. Si la pausa dura COLA_LLM_MAX_MINUTOS, las facturas en cola pasan juntas a alerta sin "
         "sugerencia (las que lleguen durante la pausa, a esos minutos de su llegada)."
         f"{_sin_sugerencia_por_pausa(sin_sugerencia)}"
@@ -433,6 +460,8 @@ def causa_llm_modelo_no_disponible(modelo: str, error: str, numero_factura: str,
         "modelo": modelo,
         "numero_factura": numero_factura,
         "facturas_sin_sugerencia": sin_sugerencia,
+        "proveedor": proveedor,
+        "variable_modelo": variable_modelo,
     }
     return Causa(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVE_LLM_MODELO_NO_DISPONIBLE, mensaje, datos)
 
@@ -445,13 +474,23 @@ def sin_sugerencia_de_la_pausa(datos: Mapping[str, Any]) -> int:
 def causa_llm_configuracion(clave: str, datos: Mapping[str, Any], sin_sugerencia: int) -> Causa:
     """La notificación abierta de la pausa (por su clave y sus datos), con otro conteo de facturas sin sugerencia."""
     error, numero = str(datos.get("error", "")), str(datos.get("numero_factura", ""))
+    p = _proveedor(datos)
     if clave == CLAVE_LLM_MODELO_NO_DISPONIBLE:
-        return causa_llm_modelo_no_disponible(str(datos.get("modelo", "")), error, numero, sin_sugerencia)
-    return causa_llm_clave_invalida(error, numero, sin_sugerencia)
+        return causa_llm_modelo_no_disponible(
+            str(datos.get("modelo", "")),
+            error,
+            numero,
+            sin_sugerencia,
+            proveedor=p["proveedor"],
+            variable_modelo=p["variable_modelo"],
+        )
+    return causa_llm_clave_invalida(
+        error, numero, sin_sugerencia, proveedor=p["proveedor"], variable_clave=p["variable_clave"]
+    )
 
 
-def resolucion_llm_disponible() -> str:
-    return "Groq volvió a responder: la cola del LLM continúa."
+def resolucion_llm_disponible(proveedor: str = "") -> str:
+    return f"{proveedor or 'El LLM'} volvió a responder: la cola del LLM continúa."
 
 
 def causa_llm_sin_sugerencia(

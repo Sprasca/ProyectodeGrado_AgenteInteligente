@@ -40,7 +40,7 @@ def clasificar_documento(
     sin la espera en la cola del LLM, y deja un WARNING si supera LIMITE_MS.
 
     diferir_llm=True: si alguna línea necesita al LLM, el resultado queda EN_COLA_LLM (lo usan la API y la
-    carpeta al guardar). relanzar_llm=True: un error de Groq se propaga (lo usa la cola del LLM).
+    carpeta al guardar). relanzar_llm=True: un error del LLM se propaga (lo usa la cola del LLM).
     """
     inicio = time.perf_counter()
     resultado = clasificar_hibrido(

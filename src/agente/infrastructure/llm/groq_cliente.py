@@ -23,6 +23,13 @@ from ...application.puertos.llm import (
     Candidata as Candidata,
 )
 from ...application.puertos.llm import (
+    ClaveLLMInvalida,
+    ConfiguracionLLMInvalida,
+    ErrorLLM,
+    LimiteLLM,
+    ModeloLLMNoDisponible,
+)
+from ...application.puertos.llm import (
     ConsultaLinea as ConsultaLinea,
 )
 from ...application.puertos.llm import (
@@ -36,32 +43,33 @@ from ...config import get_settings
 LONGITUD_MAXIMA_FRAGMENTO = 700  # caracteres del texto de cada cuenta en el prompt (código, nombre y descripción)
 
 
-class ErrorGroq(Exception):
+# El nombre del proveedor y de sus variables de configuración: solo los conoce este adaptador (los mensajes de las
+# notificaciones los reciben como datos).
+PROVEEDOR = "Groq"
+
+
+class ErrorGroq(ErrorLLM):
     """Falla de configuración o de comunicación con Groq."""
 
 
-class LimiteGroq(ErrorGroq):
+class LimiteGroq(ErrorGroq, LimiteLLM):
     """429: se superó el límite de Groq. espera: segundos que indica Groq (None si no lo indica)."""
 
-    def __init__(self, mensaje: str, espera: float | None = None) -> None:
-        super().__init__(mensaje)
-        self.espera = espera
 
-
-class ConfiguracionGroqInvalida(ErrorGroq):
+class ConfiguracionGroqInvalida(ErrorGroq, ConfiguracionLLMInvalida):
     """La configuración de Groq no sirve (clave o modelo): no se arregla reintentando, hay que corregir el .env."""
 
+    proveedor = PROVEEDOR
+    variable_clave = "GROQ_API_KEY"
+    variable_modelo = "GROQ_MODELO"
 
-class ClaveGroqInvalida(ConfiguracionGroqInvalida):
+
+class ClaveGroqInvalida(ConfiguracionGroqInvalida, ClaveLLMInvalida):
     """401: GROQ_API_KEY inválida o revocada."""
 
 
-class ModeloGroqNoDisponible(ConfiguracionGroqInvalida):
+class ModeloGroqNoDisponible(ConfiguracionGroqInvalida, ModeloLLMNoDisponible):
     """404 model_not_found: GROQ_MODELO no existe o la cuenta no tiene acceso a él."""
-
-    def __init__(self, mensaje: str, modelo: str) -> None:
-        super().__init__(mensaje)
-        self.modelo = modelo
 
 
 def _modelo_no_encontrado(exc: NotFoundError) -> bool:

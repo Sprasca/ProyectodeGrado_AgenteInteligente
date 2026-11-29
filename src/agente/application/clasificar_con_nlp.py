@@ -23,10 +23,10 @@ from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposCla
 from ..infrastructure.db.repositorio import cargar_catalogo_bd
 from ..infrastructure.db.session import fabrica_compartida
 from ..infrastructure.dian.lector_carpeta import leer_carpeta
-from ..infrastructure.llm.groq_cliente import ErrorGroq, sugerir_cuentas
+from ..infrastructure.llm.groq_cliente import sugerir_cuentas
 from .puertos.conocimiento import BaseConocimiento, ErrorEmbeddings, GeneradorEmbeddings
 from .puertos.errores import RepositorioNoDisponibleError
-from .puertos.llm import Candidata, ConsultaLinea, RespuestaLLM
+from .puertos.llm import Candidata, ConsultaLinea, ErrorLLM, RespuestaLLM
 
 
 @lru_cache
@@ -88,7 +88,7 @@ MOTIVO_VALIDACION = "sugerencia del agente pendiente de validación del contador
 
 @lru_cache
 def contexto_por_defecto() -> ContextoNLP:
-    """Groq real, el modelo de EMBEDDINGS_MODELO y la base de conocimiento según FUENTE_CATALOGO."""
+    """El LLM real (Groq), el modelo de EMBEDDINGS_MODELO y la base de conocimiento según FUENTE_CATALOGO."""
     from ..infrastructure.conocimiento.embeddings import generador_por_defecto
     from ..infrastructure.conocimiento.memoria import BaseConocimientoMemoria
     from ..infrastructure.conocimiento.textos_oficiales import cargar_textos_oficiales
@@ -150,7 +150,7 @@ def decidir_lineas_sin_regla(
     5. sin aprobación automática (por defecto), la sugerencia queda pendiente de validación del contador (la
        factura va EN_ALERTA); con ella, una similitud menor que similitud_minima descarta la cuenta.
     Si fallan los embeddings o el LLM, la línea no se clasifica y el motivo lo dice. Nunca lanza, salvo
-    relanzar_llm=True: entonces un ErrorGroq se propaga (la cola del LLM decide si espera y reintenta).
+    relanzar_llm=True: entonces un ErrorLLM se propaga (la cola del LLM decide si espera y reintenta).
     """
     sin_regla = [
         linea for linea in factura.lineas if emparejar_linea(linea, catalogo.reglas).estado is EstadoLinea.SIN_REGLA
@@ -208,7 +208,7 @@ def decidir_lineas_sin_regla(
     inicio = time.perf_counter()
     try:
         respuesta = contexto.sugeridor(consultas)
-    except ErrorGroq as exc:
+    except ErrorLLM as exc:
         cronometro.llm_ms += _ms(inicio)
         if relanzar_llm:
             raise
