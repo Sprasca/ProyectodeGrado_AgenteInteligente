@@ -545,6 +545,13 @@ p.nota { margin: 12px 0 0; font-size: 12.5px; }
 .horario-vigente .formulario .formulario { margin: 0; }
 #formulario-regla .formulario { margin: 0; }
 
+/* Usuarios */
+.rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 16px; }
+.rejilla select, .rejilla input { width: 100%; }
+.persona { display: inline-flex; align-items: center; gap: 10px; }
+.avatar.pequeno { width: 28px; height: 28px; font-size: 11px; flex: none; }
+table.usuarios td { vertical-align: middle; }
+
 /* Alertas */
 table.alertas td { vertical-align: middle; }
 table.alertas td.motivo-alerta { min-width: 260px; }
