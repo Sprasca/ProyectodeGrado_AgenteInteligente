@@ -1,3 +1,4 @@
+{% import "_componentes.html" as ui %}
 <!doctype html>
 <html lang="es">
 <head>
@@ -13,31 +14,76 @@
   <script src="/web/estatico/app.js" defer></script>
 </head>
 <body{% if usuario %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}' data-csrf="{{ csrf }}" data-renovar-ms="{{ renovar_ms }}"{% endif %}>
-  <header class="barra">
+{% if usuario %}
+{# La entrada del menú de esta pantalla (para la ruta de navegación). #}
+{% set ns = namespace(actual=none, grupo=none) %}
+{% for entrada in menu %}{% if ruta_actual.startswith('/web' ~ entrada.ruta) %}{% set ns.actual = entrada %}{% endif %}{% endfor %}
+<div class="app">
+  <aside class="lateral">
     <a class="marca" href="/web/">Agente PUC</a>
-    {% if usuario %}
+    {# El menú va en el orden de MENU: las secciones quedan seguidas y Notificaciones, al pie. #}
     <nav aria-label="Menú principal">
       {% for entrada in menu %}
-      <a href="/web{{ entrada.ruta }}"{% if ruta_actual.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
+      {% set seccion = ui.SECCIONES.get(entrada.ruta) %}
+      {% if seccion and seccion != ns.grupo %}
+      <p class="grupo">{{ seccion }}</p>
+      {% set ns.grupo = seccion %}
+      {% endif %}
+      <div class="menu-entrada{% if not seccion %} al-pie{% endif %}">
+        <a href="/web{{ entrada.ruta }}"{% if ruta_actual.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
+        {% if entrada.ruta == "/bandeja" and puede(Permiso.LEER_NOTIFICACIONES) %}
+        {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
+        <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'
+              hx-trigger="load, every {{ intervalo }}s, refrescar, notificaciones-cambiaron from:body"></span>
+        {% endif %}
+      </div>
       {% endfor %}
     </nav>
-    <div class="usuario">
-      {% if puede(Permiso.LEER_NOTIFICACIONES) %}
-      {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
-      <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'
-            hx-trigger="load, every {{ intervalo }}s, refrescar, notificaciones-cambiaron from:body"></span>
-      {% endif %}
-      <span>{{ usuario.nombre_completo }} · {{ usuario.rol|etiqueta }}</span>
-      <form method="post" action="/web/salir">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="enlace">Salir</button>
-      </form>
-    </div>
-    {% endif %}
-  </header>
-  <main>
+  </aside>
+
+  <div class="principal">
+    <header class="superior">
+      {% set detalle = self.migas()|trim %}
+      <nav aria-label="Ruta de navegación" class="migas">
+        {% if ns.actual %}
+        {% set seccion = ui.SECCIONES.get(ns.actual.ruta) %}
+        {% if seccion and seccion != ns.actual.etiqueta %}<span>{{ seccion }}</span><span class="separador" aria-hidden="true">›</span>{% endif %}
+        {% if detalle %}
+        <a href="/web{{ ns.actual.ruta }}">{{ ns.actual.etiqueta }}</a><span class="separador" aria-hidden="true">›</span><b>{{ detalle }}</b>
+        {% else %}
+        <b>{{ ns.actual.etiqueta }}</b>
+        {% endif %}
+        {% else %}
+        <b>{{ self.titulo() }}</b>
+        {% endif %}
+      </nav>
+      <div class="usuario">
+        <span class="etiqueta rol">{{ usuario.rol|etiqueta }}</span>
+        <span class="nombre">{{ usuario.nombre_completo }}</span>
+        <span class="avatar" aria-hidden="true">{% for parte in usuario.nombre_completo.split()[:2] %}{{ parte[0]|upper }}{% endfor %}</span>
+        <form method="post" action="/web/salir">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="secundario pequeno">Salir</button>
+        </form>
+      </div>
+    </header>
+    <main class="contenido">
+      <div id="mensajes" role="status" aria-live="polite">{% if aviso %}{% include "_aviso.html" %}{% endif %}</div>
+      {% block contenido %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% else %}
+<div class="sin-sesion">
+  <a class="marca" href="/web/">Agente PUC</a>
+  <main class="contenido">
     <div id="mensajes" role="status" aria-live="polite">{% if aviso %}{% include "_aviso.html" %}{% endif %}</div>
-    {% block contenido %}{% endblock %}
+    {{ self.contenido() }}
   </main>
+</div>
+{% endif %}
 </body>
 </html>
+{# La parte de la ruta de navegación que sigue a la entrada del menú (p. ej. el número de la factura). Se define
+   aquí sin mostrarse: la ruta de navegación la lee con self.migas(). #}
+{% if false %}{% block migas %}{% endblock %}{% endif %}

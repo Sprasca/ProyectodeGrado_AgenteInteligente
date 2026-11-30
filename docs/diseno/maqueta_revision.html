@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta · Revisión de alerta</title>
+<style>
+  /* ===== Tokens de diseño ===== */
+  :root{
+    --marca-900:#0B2545;   /* azul marino: barra lateral */
+    --marca-700:#13315C;   /* azul oscuro: títulos y botón principal */
+    --marca-600:#1D4E89;   /* azul de acción: hover y enlaces */
+    --marca-100:#E8EEF7;   /* azul muy claro: selección y fondos suaves */
+    --fondo:#F4F6F9;       /* gris frío del área de trabajo */
+    --superficie:#FFFFFF;  /* tarjetas */
+    --borde:#E3E7EE;
+    --campo:#F1F3F7;       /* fondo de los campos, como en la referencia */
+    --texto:#1B2430;
+    --texto-2:#5B6675;     /* etiquetas y texto secundario */
+    --ok:#1E7B4F;   --ok-bg:#E6F4EC;
+    --alerta:#9A6200; --alerta-bg:#FFF4DB;
+    --error:#B42318; --error-bg:#FDECEA;
+    --info:#1D4E89; --info-bg:#E8EEF7;
+    --radio-tarjeta:12px; --radio-campo:8px;
+    --sombra:0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--texto);background:var(--fondo)}
+  .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+
+  /* ===== Estructura ===== */
+  .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+  .lateral{background:var(--marca-900);color:#C9D4E5;padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+  .logo{color:#fff;font-weight:700;font-size:16px;padding:4px 10px 18px;letter-spacing:.2px}
+  .logo small{display:block;font-weight:400;font-size:12px;color:#8FA3C0}
+  .grupo{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#7389A8;padding:14px 10px 6px}
+  .lateral a{color:#C9D4E5;text-decoration:none;padding:8px 10px;border-radius:8px;display:flex;justify-content:space-between;align-items:center}
+  .lateral a:hover{background:rgba(255,255,255,.06);color:#fff}
+  .lateral a.activo{background:rgba(255,255,255,.12);color:#fff;font-weight:600}
+  .contador{background:#F5B700;color:#0B2545;font-size:11px;font-weight:700;border-radius:999px;padding:1px 7px}
+  .principal{display:flex;flex-direction:column}
+  .superior{background:var(--superficie);border-bottom:1px solid var(--borde);height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+  .migas{color:var(--texto-2)} .migas b{color:var(--texto)}
+  .usuario{display:flex;align-items:center;gap:10px;color:var(--texto-2)}
+  .avatar{width:30px;height:30px;border-radius:50%;background:var(--marca-100);color:var(--marca-700);display:grid;place-items:center;font-weight:700;font-size:12px}
+  .contenido{padding:24px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start;max-width:1320px}
+  .col{display:flex;flex-direction:column;gap:20px}
+
+  /* ===== Tarjetas (estilo de la referencia) ===== */
+  .tarjeta{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--radio-tarjeta);box-shadow:var(--sombra)}
+  .tarjeta-cab{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--borde)}
+  .tarjeta-cab h2{margin:0;font-size:15px;font-weight:600;color:var(--marca-700)}
+  .tarjeta-cuerpo{padding:16px 18px}
+  .fila{display:grid;grid-template-columns:140px 1fr;gap:12px;align-items:center;padding:6px 0}
+  .fila .et{color:var(--texto-2)}
+  .valor{background:var(--campo);border-radius:var(--radio-campo);padding:7px 10px}
+
+  /* ===== Estados ===== */
+  .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+  .chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+  .chip.alerta{background:var(--alerta-bg);color:var(--alerta)}
+  .chip.ok{background:var(--ok-bg);color:var(--ok)}
+  .chip.info{background:var(--info-bg);color:var(--info)}
+  .aviso{display:flex;gap:12px;background:var(--alerta-bg);border:1px solid #F3D98B;border-radius:var(--radio-tarjeta);padding:14px 16px}
+  .aviso b{display:block;color:#6B4500;margin-bottom:2px}
+  .aviso p{margin:0;color:#6B4500}
+  .icono{width:22px;height:22px;border-radius:50%;background:#F5B700;color:#0B2545;display:grid;place-items:center;font-weight:800;flex:none}
+
+  /* ===== Tablas contables ===== */
+  table{width:100%;border-collapse:collapse}
+  th{font-size:12px;font-weight:600;color:var(--texto-2);text-align:left;padding:8px 10px;border-bottom:1px solid var(--borde);background:#FAFBFC}
+  th.num{text-align:right}
+  td{padding:9px 10px;border-bottom:1px solid #EEF1F5}
+  tbody tr:hover{background:#FAFBFD}
+  tfoot td{font-weight:700;border-top:2px solid var(--borde);border-bottom:none}
+  .cuenta{font-weight:600;color:var(--marca-700)}
+  .sub{color:var(--texto-2);font-size:12px}
+  select.campo,input.campo{width:100%;background:var(--campo);border:1px solid transparent;border-radius:var(--radio-campo);padding:7px 10px;font:inherit;color:var(--texto)}
+  select.campo:focus,input.campo:focus{outline:none;border-color:var(--marca-600);background:#fff;box-shadow:0 0 0 3px var(--marca-100)}
+  input.campo.num{text-align:right}
+  .cuadre{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:10px 12px;border-radius:var(--radio-campo);background:var(--ok-bg);color:var(--ok);font-weight:600}
+
+  /* ===== Evidencia ===== */
+  .frag{border:1px solid var(--borde);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+  .frag.elegida{border-color:var(--marca-600);background:var(--marca-100)}
+  .frag-cab{display:flex;justify-content:space-between;font-weight:600}
+  .barra{height:6px;border-radius:99px;background:#E6EAF0;margin-top:8px;overflow:hidden}
+  .barra i{display:block;height:100%;background:var(--marca-600)}
+  .cita{background:var(--campo);border-radius:var(--radio-campo);padding:10px 12px;color:var(--texto);font-size:13px}
+
+  /* ===== Botones ===== */
+  .acciones{display:flex;gap:10px;justify-content:flex-end;padding:14px 18px;border-top:1px solid var(--borde);background:#FAFBFC;border-radius:0 0 var(--radio-tarjeta) var(--radio-tarjeta)}
+  .btn{border:1px solid transparent;border-radius:var(--radio-campo);padding:8px 16px;font:inherit;font-weight:600;cursor:pointer}
+  .btn.primario{background:var(--marca-700);color:#fff}
+  .btn.primario:hover{background:var(--marca-600)}
+  .btn.secundario{background:#fff;border-color:var(--borde);color:var(--texto)}
+  .btn.peligro{background:#fff;border-color:#F1C4BF;color:var(--error)}
+  .tabs{display:flex;gap:4px;background:var(--campo);border-radius:10px;padding:3px}
+  .tabs span{padding:5px 12px;border-radius:8px;color:var(--texto-2);font-weight:600;font-size:13px}
+  .tabs span.on{background:#fff;color:var(--marca-700);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+  .linea-tiempo{list-style:none;margin:0;padding:0}
+  .linea-tiempo li{display:grid;grid-template-columns:14px 1fr;gap:10px;padding:6px 0}
+  .linea-tiempo li::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--marca-600);margin-top:5px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="lateral">
+    <div class="logo">Agente Contable<small>Registro de ventas · PUC</small></div>
+    <div class="grupo">Operación</div>
+    <a href="#">Bandeja</a>
+    <a href="#" class="activo">Alertas <span class="contador">7</span></a>
+    <a href="#">Transacciones del día</a>
+    <a href="#">Jornada</a>
+    <div class="grupo">Reportes</div>
+    <a href="#">Reportes diarios</a>
+    <a href="#">Auditoría</a>
+    <div class="grupo">Configuración</div>
+    <a href="#">Reglas</a>
+    <a href="#">Cuentas</a>
+    <a href="#">Horario</a>
+  </aside>
+
+  <div class="principal">
+    <header class="superior">
+      <div class="migas">Alertas › <b>FV-8101</b></div>
+      <div class="usuario"><span class="chip info">Contador</span><span class="avatar">CP</span></div>
+    </header>
+
+    <main class="contenido">
+      <div class="col">
+        <div class="aviso">
+          <span class="icono">!</span>
+          <div><b>Sugerencia del agente pendiente de validación</b>
+          <p>Línea 1: ninguna regla coincide con «Servicio de grúa para vehículo varado». El agente sugiere la cuenta 4145 con base en el catálogo.</p></div>
+        </div>
+
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Asiento propuesto</h2><div class="tabs"><span class="on">Aprobar</span><span>Corregir</span></div></div>
+          <div class="tarjeta-cuerpo">
+            <table>
+              <thead><tr><th>Cuenta</th><th>Descripción</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead>
+              <tbody>
+                <tr><td class="cuenta">1105</td><td>Caja<div class="sub">Cobro factura FV-8101</div></td><td class="num">$ 416.500</td><td class="num"></td></tr>
+                <tr><td class="cuenta">4145</td><td>Transporte, almacenamiento y comunicaciones<div class="sub">Sugerida por el agente</div></td><td class="num"></td><td class="num">$ 350.000</td></tr>
+                <tr><td class="cuenta">24100502</td><td>IVA venta de servicios<div class="sub">Tarifa 19 %</div></td><td class="num"></td><td class="num">$ 66.500</td></tr>
+              </tbody>
+              <tfoot><tr><td colspan="2">Totales</td><td class="num">$ 416.500</td><td class="num">$ 416.500</td></tr></tfoot>
+            </table>
+            <div class="cuadre"><span>Débitos y créditos cuadran</span><span class="num">Diferencia $ 0</span></div>
+          </div>
+          <div class="acciones">
+            <button class="btn peligro">Rechazar</button>
+            <button class="btn primario">Aprobar asiento</button>
+          </div>
+        </section>
+
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Factura electrónica</h2><a href="#" style="color:var(--marca-600);font-weight:600;text-decoration:none">Descargar original</a></div>
+          <div class="tarjeta-cuerpo">
+            <div class="fila"><span class="et">Número</span><span class="valor">FV-8101</span></div>
+            <div class="fila"><span class="et">Fecha</span><span class="valor">29 nov. 2026</span></div>
+            <div class="fila"><span class="et">Adquirente</span><span class="valor">María Fernanda Gómez · NIT 52.987.654</span></div>
+            <div class="fila"><span class="et">Pago</span><span class="valor">Contado · efectivo</span></div>
+            <table style="margin-top:12px">
+              <thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">IVA</th></tr></thead>
+              <tbody><tr><td>Servicio de grúa para vehículo varado</td><td class="num">1</td><td class="num">$ 350.000</td><td class="num">19 %</td></tr></tbody>
+              <tfoot><tr><td colspan="3">Total a pagar</td><td class="num">$ 416.500</td></tr></tfoot>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Resumen</h2><span class="chip alerta">En alerta</span></div>
+          <div class="tarjeta-cuerpo">
+            <div class="fila"><span class="et">Confianza</span><span class="valor num" style="text-align:left">0,86</span></div>
+            <div class="fila"><span class="et">Canal</span><span class="valor">Carpeta de entrada</span></div>
+            <div class="fila"><span class="et">Recibida</span><span class="valor">30 nov. 2026, 9:14 a. m.</span></div>
+            <div class="fila"><span class="et">Procesamiento</span><span class="valor">1,2 s · cola 8 s</span></div>
+          </div>
+        </section>
+
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Evidencia consultada</h2><span class="sub">Modelo: gpt-oss-20b</span></div>
+          <div class="tarjeta-cuerpo">
+            <div class="cita"><b>Justificación del agente:</b> el servicio de grúa corresponde al traslado de vehículos, una actividad de transporte.</div>
+            <div style="height:12px"></div>
+            <div class="frag elegida"><div class="frag-cab"><span>4145 · Transporte</span><span class="num">0,50</span></div><div class="barra"><i style="width:50%"></i></div></div>
+            <div class="frag"><div class="frag-cab"><span>4170 · Otros servicios</span><span class="num">0,41</span></div><div class="barra"><i style="width:41%"></i></div></div>
+            <div class="frag"><div class="frag-cab"><span>4155 · Act. empresariales</span><span class="num">0,33</span></div><div class="barra"><i style="width:33%"></i></div></div>
+          </div>
+        </section>
+
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Trazabilidad</h2></div>
+          <div class="tarjeta-cuerpo">
+            <ul class="linea-tiempo">
+              <li><span><b>Recibida</b><div class="sub">30 nov., 9:14 a. m. · recepción automática</div></span></li>
+              <li><span><b>En cola de clasificación</b><div class="sub">30 nov., 9:14 a. m.</div></span></li>
+              <li><span><b>Clasificada, en alerta</b><div class="sub">30 nov., 9:14 a. m. · sugerencia del agente</div></span></li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

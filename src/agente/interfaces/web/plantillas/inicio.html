@@ -1,13 +1,21 @@
 {% extends "base.html" %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
-<h1>Hola, {{ usuario.nombre_completo }}</h1>
-<p>Ingresó como {{ usuario.rol|etiqueta }}. Elija qué quiere hacer:</p>
+{{ ui.encabezado("Hola, " ~ usuario.nombre_completo, "Ingresó como " ~ usuario.rol|etiqueta ~ ". Elija qué quiere hacer:") }}
+{% set ns_inicio = namespace(grupo=none, abierta=false) %}
+{% for entrada in menu %}
+{% set seccion = ui.SECCIONES.get(entrada.ruta, "") %}
+{% if loop.first or seccion != ns_inicio.grupo %}
+{% if not loop.first %}</ul>{% endif %}
+{% if seccion %}<h2 class="accesos-grupo">{{ seccion }}</h2>{% endif %}
 <ul class="accesos">
-  {% for entrada in menu %}
+{% set ns_inicio.grupo = seccion %}
+{% endif %}
   <li><a href="/web{{ entrada.ruta }}">{{ entrada.etiqueta }}</a></li>
-  {% else %}
+{% if loop.last %}</ul>{% endif %}
+{% else %}
+<ul class="accesos">
   <li>Su rol no tiene pantallas disponibles todavía.</li>
-  {% endfor %}
 </ul>
+{% endfor %}
 {% endblock %}
