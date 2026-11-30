@@ -162,7 +162,7 @@ class ColaLLMSQL:
         """El desenlace de un intento, en la misma transacción de la vuelta."""
         for aviso in desenlace.avisos:
             notificar_en_sesion(sesion, self._con_conteo_de_la_pausa(sesion, aviso))
-        if desenlace.groq_respondio:
+        if desenlace.llm_respondio:
             # La clave y el modelo sirven: termina la pausa. No gastó nada del límite desde el primer intento: este se
             # corre lo que duró la pausa.
             en_pausa = sesion.scalars(select(ColaLLMModel).where(ColaLLMModel.pausa_desde.is_not(None))).all()
@@ -171,7 +171,12 @@ class ColaLLMSQL:
                     otra.primer_intento_en += max(timedelta(0), ahora - otra.pausa_desde)
                 otra.pausa_desde = None
             for clave in CLAVES_LLM_CONFIGURACION:
-                atender_en_sesion(sesion, TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
+                atender_en_sesion(
+                    sesion,
+                    TipoNotificacion.LLM_NO_DISPONIBLE,
+                    clave,
+                    resolucion_llm_disponible(desenlace.proveedor_llm),
+                )
         if isinstance(desenlace, Reintentar):
             fila.intentos += 1 if desenlace.cuenta_como_intento else 0
             fila.proximo_intento_en = desenlace.proximo_intento_en
@@ -195,7 +200,9 @@ class ColaLLMSQL:
         sesion.delete(fila)
         sesion.flush()
         if isinstance(desenlace, Terminar) and desenlace.por_pausa:
-            notificar_en_sesion(sesion, aviso_de_salida_por_pausa(abierta_en_sesion(sesion, *_PAUSA), item))
+            notificar_en_sesion(
+                sesion, aviso_de_salida_por_pausa(abierta_en_sesion(sesion, *_PAUSA), item, desenlace.proveedor_llm)
+            )
         if t.estado == EstadoTransaccion.EN_ALERTA.value:
             # Recién ahora: mientras estuvo en la cola no hubo notificación al contador ni al auxiliar.
             notificar_en_sesion(sesion, causa_transaccion_en_alerta(a_registro(t)))

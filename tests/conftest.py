@@ -2,6 +2,7 @@ import os
 
 import pytest  # type: ignore[reportMissingImports]
 
+import agente.composicion  # noqa: F401  (registra las dependencias de la aplicación, como la API y el vigilante)
 from agente.config import get_settings
 from agente.domain.enums import Rol
 from agente.domain.puc import CatalogoPUC
@@ -52,8 +53,8 @@ def usuarios_api():
     """Instala en la API los tres usuarios de prueba (CONTADOR, AUXILIAR, ADMIN) en memoria."""
     from autenticacion_pruebas import usuarios_de_prueba
 
-    from agente.api.autenticacion import get_repositorio_usuarios
     from agente.api.main import app
+    from agente.interfaces.api.autenticacion import get_repositorio_usuarios
 
     repo = usuarios_de_prueba()
     app.dependency_overrides[get_repositorio_usuarios] = lambda: repo

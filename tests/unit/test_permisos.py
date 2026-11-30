@@ -10,8 +10,8 @@ from fabricas import XML_BASE
 from fastapi.routing import APIRoute
 
 from agente.api.main import app
-from agente.api.permisos import PERMISO_POR_RUTA, RUTAS_PUBLICAS
 from agente.domain.enums import Rol
+from agente.interfaces.api.permisos import PERMISO_POR_RUTA, RUTAS_PUBLICAS
 
 C, A, ADM = Rol.CONTADOR, Rol.AUXILIAR, Rol.ADMIN
 LECTURA = {C, A}

@@ -47,6 +47,10 @@ jobs:
       - name: Ruff
         run: uv run ruff check .
 
+      # Reglas de dependencia de la arquitectura limpia (contratos en pyproject.toml).
+      - name: Reglas de dependencia (import-linter)
+        run: uv run lint-imports
+
       - name: Pruebas unitarias
         run: uv run pytest
 

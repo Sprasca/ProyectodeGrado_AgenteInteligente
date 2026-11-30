@@ -13,21 +13,19 @@ import threading
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Protocol
+
+from ...application.puertos.conocimiento import (
+    ErrorEmbeddings as ErrorEmbeddings,
+)
+from ...application.puertos.conocimiento import (
+    GeneradorEmbeddings as GeneradorEmbeddings,
+)
 
 DIMENSIONES = 384
 
 
-class ErrorEmbeddings(Exception):
-    """El modelo de embeddings no se pudo cargar o falló al vectorizar."""
 
 
-class GeneradorEmbeddings(Protocol):
-    modelo: str
-
-    def vectores(self, textos: Sequence[str]) -> list[list[float]]:
-        """Un vector de DIMENSIONES por texto. ErrorEmbeddings si falla."""
-        ...
 
 
 class EmbeddingsFastembed:

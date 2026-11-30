@@ -24,6 +24,7 @@ from typing import Any
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
+from ...application.puertos.notificaciones import RepositorioNotificaciones
 from ...application.recepcion import ReceptorFacturas
 from ...domain.enums import TipoNotificacion
 from ...domain.notificaciones import (
@@ -32,7 +33,6 @@ from ...domain.notificaciones import (
     causa_error_recepcion,
     clave_directorio,
 )
-from ..db.notificaciones import RepositorioNotificaciones
 
 log = logging.getLogger("agente.recepcion")
 

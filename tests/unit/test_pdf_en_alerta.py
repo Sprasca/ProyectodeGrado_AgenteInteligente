@@ -72,7 +72,8 @@ def test_xml_no_recibe_el_motivo_del_pdf(catalogo):
 
 
 def test_pdf_cargado_por_la_api_queda_en_alerta_con_el_motivo(entorno_api, monkeypatch, catalogo_que_reconoce_el_pdf):
-    from agente.api.main import app, get_catalogo
+    from agente.api.main import app
+    from agente.interfaces.api.dependencias import get_catalogo
 
     monkeypatch.setitem(app.dependency_overrides, get_catalogo, lambda: catalogo_que_reconoce_el_pdf)
     r = entorno_api.cliente.post(

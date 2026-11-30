@@ -3,32 +3,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time
-from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from ...application.puertos.jornada import (
+    RepositorioHorario as RepositorioHorario,
+)
 from ...domain.jornada import Horario, validar_cambio_horario
 from .horario import a_horario, horario_vigente
 from .models import HorarioJornadaModel
 from .transacciones import transaccion_bd
-
-
-class RepositorioHorario(Protocol):
-    def vigente(self) -> Horario: ...
-
-    def cambiar(
-        self, apertura: time, cierre: time, *, usuario_id: int | None, ahora: datetime | None = None
-    ) -> Horario:
-        """
-        Fija un horario nuevo y deja registro de quién y cuándo. HorarioInvalidoError si la apertura no es
-        anterior al cierre; TransicionInvalidaError si el cambio movería la jornada en curso.
-        """
-        ...
-
-    def historial(self) -> list[Horario]:
-        """Todos los horarios, del más reciente al más antiguo."""
-        ...
 
 
 class RepositorioHorarioSQL:

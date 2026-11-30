@@ -9,10 +9,11 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
-from ..config import Settings, get_settings
-from ..domain.usuarios import Usuario
-from ..infrastructure.db.session import fabrica_compartida
-from ..infrastructure.db.usuarios import RepositorioUsuarios, RepositorioUsuariosSQL
+from ... import composicion
+from ...application.puertos.usuarios import RepositorioUsuarios
+from ...application.usuarios import usuario_activo
+from ...config import Settings, get_settings
+from ...domain.usuarios import Usuario
 
 ALGORITMO = "HS256"
 # HS256 necesita al menos 256 bits de clave: con menos, el token se puede forzar por fuerza bruta.
@@ -27,7 +28,7 @@ def validar_secreto(settings: Settings) -> None:
     if not settings.jwt_secreto:
         raise ConfiguracionInseguraError(
             "Falta JWT_SECRETO: defínalo en .env (por ejemplo con "
-            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"). La API no arranca sin él."
+            'python -c "import secrets; print(secrets.token_urlsafe(48))"). La API no arranca sin él.'
         )
     if len(settings.jwt_secreto) < LONGITUD_MINIMA_SECRETO:
         raise ConfiguracionInseguraError(
@@ -70,7 +71,7 @@ _esquema = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
 
 def get_repositorio_usuarios() -> RepositorioUsuarios:
     """Usuarios en PostgreSQL. Las pruebas lo reemplazan con app.dependency_overrides."""
-    return RepositorioUsuariosSQL(fabrica_compartida())
+    return composicion.repositorio_usuarios()
 
 
 RepoUsuarios = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
@@ -80,8 +81,8 @@ def usuario_actual(token: Annotated[str | None, Depends(_esquema)], usuarios: Re
     """Usuario del token. 401 si falta el token, es inválido o expiró, o el usuario no existe o está inactivo."""
     if not token:
         raise _no_autenticado("Falta el token: inicie sesión en POST /auth/token y envíe Authorization: Bearer.")
-    usuario = usuarios.obtener(id_usuario_del_token(token))
-    if usuario is None or not usuario.activo:
+    usuario = usuario_activo(usuarios, id_usuario_del_token(token))
+    if usuario is None:
         raise _no_autenticado("El usuario del token no existe o está inactivo.")
     return usuario
 

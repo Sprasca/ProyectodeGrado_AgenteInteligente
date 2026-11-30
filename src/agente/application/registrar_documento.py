@@ -15,9 +15,9 @@ from ..domain.documento import DocumentoOriginal
 from ..domain.enums import CanalRecepcion, TipoDocumento
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import ResultadoClasificacion
-from ..infrastructure.db.transacciones import RepositorioTransacciones
-from ..infrastructure.dian.documentos import leer_documento
+from . import dependencias
 from .clasificar_con_nlp import clasificar_hibrido
+from .puertos.transacciones import RepositorioTransacciones
 
 log = logging.getLogger("agente.clasificacion")
 
@@ -40,11 +40,11 @@ def clasificar_documento(
     sin la espera en la cola del LLM, y deja un WARNING si supera LIMITE_MS.
 
     diferir_llm=True: si alguna línea necesita al LLM, el resultado queda EN_COLA_LLM (lo usan la API y la
-    carpeta al guardar). relanzar_llm=True: un error de Groq se propaga (lo usa la cola del LLM).
+    carpeta al guardar). relanzar_llm=True: un error del LLM se propaga (lo usa la cola del LLM).
     """
     inicio = time.perf_counter()
     resultado = clasificar_hibrido(
-        leer_documento(contenido, tipo),
+        dependencias.leer_documento(contenido, tipo),
         catalogo,
         usar_nlp=usar_nlp,
         relanzar_llm=relanzar_llm,

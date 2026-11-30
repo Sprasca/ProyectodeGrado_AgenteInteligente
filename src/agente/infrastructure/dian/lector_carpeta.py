@@ -1,40 +1,26 @@
 """Lee facturas .xml y .pdf desde una carpeta origen configurable."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 
+from ...application.carpetas import carpeta_permitida as carpeta_permitida
+from ...application.puertos.documentos import (
+    ArchivoLeido as ArchivoLeido,
+)
 from ...config import get_settings
 from ...domain.enums import TipoDocumento
-from ...domain.errors import RutaNoPermitidaError
 from ...domain.factura import Factura
 from .documentos import leer_documento, tipo_por_nombre
 
 EXTENSIONES = {".xml", ".pdf"}
 
 
-@dataclass(frozen=True)
-class ArchivoLeido:
-    ruta: Path
-    factura: Factura | None
-    error: str | None = None
 
 
 def leer_factura(ruta: Path) -> Factura:
     return leer_documento(ruta.read_bytes(), tipo_por_nombre(ruta.name) or TipoDocumento.XML)
 
 
-def carpeta_permitida(ruta: str | None, entrada: Path, predeterminada: Path) -> Path:
-    """
-    Resuelve la carpeta pedida (relativa a DIRECTORIO_ENTRADA o absoluta) siguiendo "..",
-    y enlaces simbólicos, y exige que quede DENTRO de DIRECTORIO_ENTRADA.
-    Sin ruta se usa la predeterminada (DIRECTORIO_FACTURAS), que también debe quedar dentro.
-    """
-    raiz = entrada.resolve()
-    destino = (raiz / ruta.replace("\\", "/")).resolve() if ruta else predeterminada.resolve()
-    if not destino.is_relative_to(raiz):
-        raise RutaNoPermitidaError(f"La carpeta {ruta or destino} está fuera del directorio de entrada permitido.")
-    return destino
 
 
 def leer_carpeta(

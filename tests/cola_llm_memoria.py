@@ -102,14 +102,16 @@ class ColaLLMMemoria:
             if notificaciones is not None:
                 abierta = notificaciones.abierta(aviso.tipo, (aviso.clave,))
                 notificaciones.notificar(con_conteo_de_la_pausa(aviso, abierta))
-        if desenlace.groq_respondio:
+        if desenlace.llm_respondio:
             for fila in self.repo.cola.values():
                 if fila.pausa_desde is not None and fila.primer_intento_en is not None:
                     fila.primer_intento_en += max(timedelta(0), ahora - fila.pausa_desde)
                 fila.pausa_desde = None
             if notificaciones is not None:
                 for clave in CLAVES_LLM_CONFIGURACION:
-                    notificaciones.atender_causa(TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible())
+                    notificaciones.atender_causa(
+                        TipoNotificacion.LLM_NO_DISPONIBLE, clave, resolucion_llm_disponible(desenlace.proveedor_llm)
+                    )
         if isinstance(desenlace, Reintentar):
             fila = self.repo.cola[id_]
             fila.intentos += 1 if desenlace.cuenta_como_intento else 0
@@ -124,7 +126,7 @@ class ColaLLMMemoria:
         self.repo.terminar_en_cola(id_, desenlace.resultado, despues)
         if isinstance(desenlace, Terminar) and desenlace.por_pausa and notificaciones is not None:
             abierta = notificaciones.abierta(TipoNotificacion.LLM_NO_DISPONIBLE, CLAVES_LLM_CONFIGURACION)
-            notificaciones.notificar(aviso_de_salida_por_pausa(abierta, item))
+            notificaciones.notificar(aviso_de_salida_por_pausa(abierta, item, desenlace.proveedor_llm))
 
     def registrar_falla(
         self, transaccion_id: uuid.UUID, error: str, proximo_intento_en: datetime, ahora: datetime

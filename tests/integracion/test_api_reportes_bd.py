@@ -12,15 +12,7 @@ from fabricas import partidas_correctas, resultado_aprobado
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from agente.api.autenticacion import crear_token, get_repositorio_usuarios
-from agente.api.main import (
-    app,
-    get_catalogo,
-    get_repositorio,
-    get_repositorio_horario,
-    get_repositorio_notificaciones,
-    get_repositorio_reportes,
-)
+from agente.api.main import app
 from agente.domain.enums import Rol
 from agente.infrastructure.db.jornada import RepositorioHorarioSQL
 from agente.infrastructure.db.models import (
@@ -33,6 +25,14 @@ from agente.infrastructure.db.notificaciones import RepositorioNotificacionesSQL
 from agente.infrastructure.db.reportes import RepositorioReportesSQL
 from agente.infrastructure.db.transacciones import RepositorioSQL
 from agente.infrastructure.db.usuarios import RepositorioUsuariosSQL
+from agente.interfaces.api.autenticacion import crear_token, get_repositorio_usuarios
+from agente.interfaces.api.dependencias import (
+    get_catalogo,
+    get_repositorio,
+    get_repositorio_horario,
+    get_repositorio_notificaciones,
+    get_repositorio_reportes,
+)
 
 pytestmark = pytest.mark.integracion
 

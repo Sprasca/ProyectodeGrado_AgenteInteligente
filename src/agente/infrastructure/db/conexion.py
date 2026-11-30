@@ -8,9 +8,9 @@ from contextlib import contextmanager
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-
-class RepositorioNoDisponibleError(Exception):
-    """No hay conexión con la base de datos."""
+from ...application.puertos.errores import (
+    RepositorioNoDisponibleError as RepositorioNoDisponibleError,
+)
 
 
 @contextmanager

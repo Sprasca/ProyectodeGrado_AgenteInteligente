@@ -108,7 +108,8 @@ class TipoNotificacion(StrEnum):
     DIRECTORIO_NO_DISPONIBLE = "DIRECTORIO_NO_DISPONIBLE"  # RF01 3.a
     ERROR_RECEPCION = "ERROR_RECEPCION"  # error inesperado al recibir un archivo
     CORREO_NO_ENVIADO = "CORREO_NO_ENVIADO"  # RF04 anomalía 2
-    LLM_NO_DISPONIBLE = "LLM_NO_DISPONIBLE"  # clave de Groq inválida o factura que salió de la cola sin sugerencia
+    # Configuración del LLM inválida, o factura que salió de la cola sin sugerencia.
+    LLM_NO_DISPONIBLE = "LLM_NO_DISPONIBLE"
 
 
 class EstadoEnvio(StrEnum):

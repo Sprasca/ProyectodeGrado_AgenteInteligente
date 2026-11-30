@@ -11,7 +11,7 @@ Uso:
 import argparse
 import logging
 
-from agente.application.conocimiento import indexacion_por_defecto
+from agente.composicion import indexacion_por_defecto
 from agente.config import get_settings
 
 

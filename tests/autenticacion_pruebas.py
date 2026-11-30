@@ -6,9 +6,9 @@ ids coincidan con los de los tokens que devuelve encabezados(rol).
 
 from repositorio_usuarios_memoria import RepositorioUsuariosMemoria
 
-from agente.api.autenticacion import crear_token
 from agente.domain.enums import Rol
 from agente.domain.usuarios import Usuario
+from agente.interfaces.api.autenticacion import crear_token
 
 CONTRASENA = "clave-de-prueba-123"
 

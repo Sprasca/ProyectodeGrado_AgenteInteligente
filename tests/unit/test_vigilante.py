@@ -10,7 +10,7 @@ import pytest
 from fabricas import xml_factura
 
 from agente.application.recepcion import ConfiguracionRecepcion, ReceptorFacturas
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
+from agente.interfaces.vigilante.vigilante import VigilanteEntrada
 
 
 class ObservadorFalso:

@@ -23,8 +23,8 @@ from agente.application.clasificar_con_nlp import invalidar_catalogo
 from agente.application.recepcion import (
     SUFIJO_MOTIVO,
     ConfiguracionRecepcion,
-    receptor_por_defecto,
 )
+from agente.composicion import receptor_por_defecto
 from agente.config import get_settings
 from agente.domain.enums import TipoNotificacion
 from agente.infrastructure.db.models import (
@@ -33,7 +33,7 @@ from agente.infrastructure.db.models import (
     NotificacionModel,
     TransaccionModel,
 )
-from agente.infrastructure.recepcion.vigilante import VigilanteEntrada
+from agente.interfaces.vigilante.vigilante import VigilanteEntrada
 
 pytestmark = pytest.mark.integracion
 

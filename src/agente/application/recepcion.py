@@ -31,13 +31,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..config import Settings
-from ..domain.documento import DocumentoOriginal, DocumentoRegistrado
+from ..domain.documento import DocumentoOriginal, DocumentoRegistrado, tipo_por_nombre
 from ..domain.enums import CanalRecepcion, TipoDocumento
 from ..domain.errors import FacturaDuplicadaError
 from ..domain.notificaciones import Causa, causa_archivo_no_recibido
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
-from ..infrastructure.dian.documentos import tipo_por_nombre
-from ..infrastructure.dian.validacion import validar_documento
+from . import dependencias
+from .puertos.errores import RepositorioNoDisponibleError
 
 log = logging.getLogger("agente.recepcion")
 
@@ -194,7 +193,7 @@ class ReceptorFacturas:
         if tipo is None:
             raise ValueError(f"Solo se reciben archivos .xml o .pdf: {ruta.name}")
         contenido = self._leer_cuando_termine_la_escritura(ruta)
-        validar_documento(contenido, tipo, self.configuracion.tamano_maximo)
+        dependencias.validar_documento(contenido, tipo, self.configuracion.tamano_maximo)
         self._verificar_si_ya_se_registro(ruta, tipo, contenido)
         return self._procesar(contenido, ruta.name, tipo)
 
@@ -312,46 +311,3 @@ class ReceptorFacturas:
         except OSError as exc:
             log.error("No se pudo mover %s a %s: %s", ruta.name, carpeta, exc)
             return None
-
-
-def consulta_por_defecto() -> ConsultaRegistro:
-    """Busca el SHA-256 en la base de datos (DATABASE_URL)."""
-    from ..infrastructure.db.session import fabrica_compartida
-    from ..infrastructure.db.transacciones import RepositorioSQL
-    from .clasificar_con_nlp import catalogo_por_defecto
-
-    def consultar(sha256: str) -> DocumentoRegistrado | None:
-        return RepositorioSQL(fabrica_compartida(), catalogo_por_defecto()).documento_registrado(sha256)
-
-    return consultar
-
-
-def receptor_por_defecto(configuracion: ConfiguracionRecepcion, usar_nlp: bool = True) -> ReceptorFacturas:
-    """El receptor que usa scripts/recibir_facturas.py: flujo de la API y consulta de lo ya registrado."""
-    from ..infrastructure.db.notificaciones import RepositorioNotificacionesSQL
-    from ..infrastructure.db.session import fabrica_compartida
-
-    return ReceptorFacturas(
-        configuracion,
-        procesador_por_defecto(usar_nlp),
-        consultar_registro=consulta_por_defecto(),
-        notificar=RepositorioNotificacionesSQL(fabrica_compartida()).registrar,
-    )
-
-
-def procesador_por_defecto(usar_nlp: bool = True) -> Procesador:
-    """El mismo flujo de la carga por la API: catálogo según FUENTE_CATALOGO, clasificación y persistencia."""
-    from ..infrastructure.db.session import fabrica_compartida
-    from ..infrastructure.db.transacciones import RepositorioSQL
-    from .clasificar_con_nlp import catalogo_por_defecto
-    from .registrar_documento import clasificar_documento, guardar_documento
-
-    def procesar(contenido: bytes, nombre: str, tipo: TipoDocumento) -> uuid.UUID:
-        catalogo = catalogo_por_defecto()
-        resultado = clasificar_documento(contenido, tipo, catalogo, usar_nlp=usar_nlp, diferir_llm=True)
-        documento = DocumentoOriginal.recibido(nombre, tipo, contenido)
-        repositorio = RepositorioSQL(fabrica_compartida(), catalogo)
-        # Sin usuario: la recepción automática no la hace nadie (igual que la clasificación automática).
-        return guardar_documento(resultado, documento, repositorio, canal=CanalRecepcion.CARPETA, usuario_id=None)
-
-    return procesar

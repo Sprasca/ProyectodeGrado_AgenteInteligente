@@ -29,10 +29,10 @@ from ..domain.enums import TipoNotificacion, TipoReporte
 from ..domain.errors import ConsolidacionBloqueadaError, JornadaCerradaError, SinTransaccionesError
 from ..domain.jornada import Horario, corte_de_la_jornada, en_colombia, ultima_jornada_terminada
 from ..domain.notificaciones import causa_jornada_sin_cierre, clave_jornada
-from ..infrastructure.db.jornada import RepositorioHorario
-from ..infrastructure.db.notificaciones import RepositorioNotificaciones
-from ..infrastructure.db.reportes import RepositorioReportes
-from ..infrastructure.db.transacciones import RepositorioNoDisponibleError
+from .puertos.errores import RepositorioNoDisponibleError
+from .puertos.jornada import RepositorioHorario
+from .puertos.notificaciones import RepositorioNotificaciones
+from .puertos.reportes import RepositorioReportes
 from .reportes import consolidar_reporte
 
 log = logging.getLogger("agente.reportes")
@@ -145,16 +145,3 @@ class CierreProgramado:
             log.error(mensaje)
         except Exception:
             log.exception("ALERTA TÉCNICA: %s %s y no se pudo registrar la notificación.", SIN_CIERRE, jornada)
-
-
-def cierre_por_defecto() -> CierreProgramado:
-    """Cierre programado sobre PostgreSQL (DATABASE_URL), con el horario guardado en la base."""
-    from ..infrastructure.db.jornada import RepositorioHorarioSQL
-    from ..infrastructure.db.notificaciones import RepositorioNotificacionesSQL
-    from ..infrastructure.db.reportes import RepositorioReportesSQL
-    from ..infrastructure.db.session import fabrica_compartida
-
-    fabrica = fabrica_compartida()
-    return CierreProgramado(
-        RepositorioReportesSQL(fabrica), RepositorioHorarioSQL(fabrica), RepositorioNotificacionesSQL(fabrica)
-    )
