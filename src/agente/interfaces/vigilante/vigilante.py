@@ -8,6 +8,8 @@
   * vuelve a mirar los archivos presentes, para procesar los que llegaron durante una interrupción
     (4.a) o cuyo aviso se perdió: ningún documento queda sin ingresar.
 - Solo se observa el primer nivel de la entrada: recibidos/ y no_recibidos/ no se reprocesan.
+- La carpeta vigilada la elige el auxiliar en la interfaz web (se guarda en la base). Con `carpeta`, cada revisión
+  la vuelve a consultar y, si cambió, deja de observar la anterior y pasa a la nueva sin reiniciar el proceso.
 """
 
 from __future__ import annotations
@@ -65,8 +67,13 @@ class VigilanteEntrada:
         crear_observador: Callable[[], Any] = Observer,
         tareas: Sequence[Callable[[], object]] = (),
         notificaciones: RepositorioNotificaciones | None = None,
+        carpeta: Callable[[], Path] | None = None,
     ) -> None:
-        """tareas: se ejecutan en cada revisión del supervisor (p. ej. el cierre diario programado, RF06)."""
+        """
+        tareas: se ejecutan en cada revisión del supervisor (p. ej. el cierre diario programado, RF06).
+        carpeta: la que hay que vigilar ahora (la elegida en la interfaz web); None: siempre la del receptor.
+        """
+        self._carpeta = carpeta
         self.receptor = receptor
         self.intervalo = intervalo
         self._tareas = tuple(tareas)
@@ -135,6 +142,7 @@ class VigilanteEntrada:
     # --- revisión periódica (3.a y 4.a) -------------------------------------------------------------
 
     def revisar(self) -> None:
+        self._seguir_carpeta()
         if self._directorio_accesible():
             if not self._disponible:
                 if self._disponible is False:
@@ -157,6 +165,24 @@ class VigilanteEntrada:
                 self._detener_observador()
             self._disponible = False
 
+    def _seguir_carpeta(self) -> None:
+        """Si eligieron otra carpeta, deja de observar la actual y pasa a esa. Si no se puede saber, sigue igual."""
+        if self._carpeta is None:
+            return
+        try:
+            nueva = self._carpeta()
+            if nueva.resolve() == self.entrada.resolve():
+                return
+        except Exception as exc:  # p. ej. la base no responde: se sigue con la carpeta que ya se vigilaba
+            log.error("No se pudo consultar la carpeta vigilada (%s); se sigue con %s.", exc, self.entrada)
+            return
+        log.info("La carpeta vigilada cambió: de %s a %s.", self.entrada, nueva)
+        self._detener_observador()
+        if self._disponible is False:
+            self._atender_directorio("Se dejó de vigilar ese directorio: la recepción automática usa otra carpeta.")
+        self.receptor.cambiar_entrada(nueva)
+        self._disponible = None
+
     def _notificar(self, causa: Causa) -> None:
         if self._notificaciones is None:
             return
@@ -165,14 +191,14 @@ class VigilanteEntrada:
         except Exception as exc:
             log.error("No se pudo registrar la notificación %s: %s", causa.tipo, exc)
 
-    def _atender_directorio(self) -> None:
+    def _atender_directorio(self, nota: str = "El directorio de entrada volvió a estar disponible.") -> None:
         if self._notificaciones is None:
             return
         try:
             self._notificaciones.atender_causa(
                 TipoNotificacion.DIRECTORIO_NO_DISPONIBLE,
                 clave_directorio(self.entrada),
-                "El directorio de entrada volvió a estar disponible.",
+                nota,
             )
         except Exception as exc:
             log.error("No se pudo marcar atendida la notificación del directorio: %s", exc)

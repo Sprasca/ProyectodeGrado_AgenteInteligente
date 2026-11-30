@@ -12,6 +12,7 @@ from ...application.clasificar_con_nlp import catalogo_por_defecto
 from ...application.puertos.catalogo import RepositorioCatalogo
 from ...application.puertos.jornada import RepositorioHorario
 from ...application.puertos.notificaciones import RepositorioNotificaciones
+from ...application.puertos.recepcion import RepositorioCarpetaVigilada
 from ...application.puertos.reportes import RepositorioReportes
 from ...application.puertos.transacciones import RepositorioTransacciones
 from ...domain.puc import CatalogoPUC
@@ -59,6 +60,14 @@ def get_repositorio_horario() -> RepositorioHorario:
 
 
 RepoHorario = Annotated[RepositorioHorario, Depends(get_repositorio_horario)]
+
+
+def get_repositorio_carpeta_vigilada() -> RepositorioCarpetaVigilada:
+    """Carpeta vigilada por la recepción automática, en PostgreSQL. Las pruebas la reemplazan."""
+    return composicion.repositorio_carpeta_vigilada()
+
+
+RepoCarpetaVigilada = Annotated[RepositorioCarpetaVigilada, Depends(get_repositorio_carpeta_vigilada)]
 
 
 def get_repositorio_notificaciones() -> RepositorioNotificaciones:

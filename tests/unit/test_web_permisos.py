@@ -37,6 +37,7 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     # Cargar facturas: solo el auxiliar.
     ("GET", "/cargar"): {A},
     ("POST", "/cargar"): {A},
+    ("POST", "/cargar/carpeta"): {A},
     # Transacciones del día y su detalle: lectura del contador y del auxiliar.
     ("GET", "/transacciones"): {C, A},
     ("GET", "/transacciones/tabla"): {C, A},

@@ -122,7 +122,8 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 | `WEB_ACTUALIZACION_SEGUNDOS` | Cada cuántos segundos se actualizan solas las pantallas que lo hacen (15). No acepta menos de 15 |
 | `SESION_WEB_COOKIE_SEGURA` | `true` (por defecto): la cookie de la sesión web solo viaja por https (o a `localhost`). `false` solo para servir la web por http fuera de `localhost` en desarrollo |
 | `DIRECTORIO_FACTURAS` | Carpeta que procesa `/carpeta/procesar` si no se indica otra. En `.env.example`, `./entrada`: una carpeta local fuera de git (solo se versiona `entrada/.gitkeep`). `facturas/` guarda solo los ejemplos de las pruebas |
-| `DIRECTORIO_ENTRADA` | Directorio que vigila la recepción automática (RF01). `/carpeta/procesar` solo acepta carpetas dentro de él (por defecto, `DIRECTORIO_FACTURAS`); una ruta fuera, incluso con `..`, responde **403** |
+| `DIRECTORIO_ENTRADA` | Directorio que vigila la recepción automática (RF01) mientras no se elija otra carpeta en la interfaz web. `/carpeta/procesar` solo acepta carpetas dentro de él (por defecto, `DIRECTORIO_FACTURAS`); una ruta fuera, incluso con `..`, responde **403** |
+| `RAIZ_CARPETAS_VIGILADAS` | Dentro de qué carpeta se puede elegir, en la interfaz web, la carpeta que vigila la recepción automática (por defecto, `DIRECTORIO_ENTRADA`: solo sus subcarpetas). Como el vigilante mueve los archivos de la carpeta que vigila, no se puede elegir cualquiera del servidor; para vigilar, por ejemplo, una carpeta compartida, póngala aquí o una que la contenga |
 | `DIRECTORIO_RECIBIDOS`, `DIRECTORIO_NO_RECIBIDOS` | Adónde mueve la recepción automática los archivos procesados y los que fallan (por defecto, `recibidos/` y `no_recibidos/` dentro de `DIRECTORIO_ENTRADA`) |
 | `RECEPCION_REINTENTOS`, `RECEPCION_ESPERA_INICIAL` | Reintentos ante una causa temporal (3) y espera antes del primero, en segundos (1); la espera se duplica en cada reintento |
 | `RECEPCION_ESPERA_ESTABILIDAD` | Segundos que un archivo debe dejar de cambiar para considerar terminada su copia (1) |
@@ -292,6 +293,8 @@ Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferenci
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
 
+**Qué carpeta se vigila.** El auxiliar la elige en la interfaz web (*Cargar facturas*, con un explorador de carpetas) o con `PUT /recepcion/carpeta`, siempre dentro de `RAIZ_CARPETAS_VIGILADAS` y nunca la de recibidos o no recibidos. Se guarda en la base (tabla `carpeta_vigilada`, con quién la eligió y cuándo) y el vigilante la vuelve a leer en cada revisión: cambia de carpeta en unos segundos, sin reiniciarse, y recibe lo que ya estaba en la nueva. Los archivos procesados siguen yendo a `DIRECTORIO_RECIBIDOS` y `DIRECTORIO_NO_RECIBIDOS`. Sin ninguna elegida se vigila `DIRECTORIO_ENTRADA`. Si la guardada deja de estar permitida (por ejemplo, porque cambió la raíz), el vigilante deja un ERROR y vuelve a `DIRECTORIO_ENTRADA`; si la base no responde, sigue con la que tenía.
+
 ```bash
 uv run python scripts/recibir_facturas.py            # vigila la carpeta hasta Ctrl+C
 uv run python scripts/recibir_facturas.py --una-vez  # procesa lo que ya esté en la carpeta, vacía la cola del LLM y termina
@@ -344,7 +347,7 @@ Qué puede hacer cada rol está en un solo lugar, compartido por la API y la int
 
 | Acción | CONTADOR | AUXILIAR | ADMIN |
 |---|:---:|:---:|:---:|
-| Cargar facturas (`POST /facturas/clasificar`, `POST /carpeta/procesar`) | | ✓ | |
+| Cargar facturas (`POST /facturas/clasificar`, `POST /carpeta/procesar`) y elegir la carpeta vigilada (`PUT /recepcion/carpeta`) | | ✓ | |
 | Consultar transacciones, eventos, documentos, cuentas y reglas (todos los `GET` de esas rutas) | ✓ | ✓ | |
 | Aprobar, corregir y rechazar transacciones | ✓ | | |
 | Crear cuentas; crear, editar, activar y desactivar reglas | ✓ | | |
@@ -364,7 +367,7 @@ La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con
 | **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola | ✓ | | |
 | **Revisión** (el detalle de una transacción): el motivo arriba, la **factura legible** (número, fecha, emisor, adquirente con NIT, líneas con descuento y tarifa, impuestos, retenciones y total, con el enlace para descargar el archivo original; nunca el XML crudo), la clasificación de cada línea con su evidencia (regla, cuentas del PUC consultadas, justificación del modelo), el asiento, la trazabilidad y las acciones: **aprobar**, **corregir** sobre el asiento propuesto ya cargado o **rechazar** con motivo | ✓ (con acciones) | ✓ (solo lectura) | |
 | **Jornada**: lo que lleva la jornada en curso y la última terminada, y consolidar el parcial o el cierre; se actualiza sola | ✓ | ✓ | |
-| **Cargar facturas**: varias a la vez, con el resultado de cada archivo (mismo flujo que `POST /facturas/clasificar`) | | ✓ | |
+| **Cargar facturas**: varias a la vez, con el resultado de cada archivo (mismo flujo que `POST /facturas/clasificar`), y **la carpeta que vigila la recepción automática**: un explorador de las carpetas dentro de `RAIZ_CARPETAS_VIGILADAS` para elegirla, con su historial | | ✓ | |
 | **Transacciones del día** y la **cola del modelo de lenguaje**; se actualiza sola | ✓ | ✓ | |
 | **Reportes**: totales por cuenta y subcuenta, historial, autorizar y exportar, anular y descargar el XML | ✓ | ✓ (consultar y descargar) | |
 | **Auditoría** (RF08): por rango de fechas, jornada, estado, cuenta PUC y NIT del adquirente | ✓ | ✓ | |
@@ -396,6 +399,9 @@ Documentación interactiva en http://127.0.0.1:8000/docs.
 | `POST /auth/token` | Inicio de sesión (OAuth2 con contraseña): devuelve el token JWT |
 | `POST /facturas/clasificar?usar_nlp=true&guardar=true` | Clasifica un `.xml` o `.pdf`. Con `guardar=true` lo registra con el **documento original** (canal `api`) y devuelve su `id`. Número, **CUFE** o archivo (**SHA-256**) repetido → **409**; más grande que `TAMANO_MAXIMO_DOCUMENTO_MB` → **413**; cuenta no sembrada → **409**; base caída → **503**. Una factura sin número recibe `SIN-NUMERO-xxxxxxxx` y queda `EN_ALERTA` |
 | `POST /carpeta/procesar` | Clasifica los archivos de una carpeta dentro de `DIRECTORIO_ENTRADA` (no guarda). Con `recursivo=true` omite `recibidos/` y `no_recibidos/` |
+| `GET /recepcion/carpeta` | La carpeta que vigila la recepción automática (`ruta`, quién la eligió y cuándo; sin ninguna elegida, `DIRECTORIO_ENTRADA`) y la `raiz` dentro de la que se puede elegir |
+| `GET /recepcion/carpeta/historial` | Todas las carpetas elegidas, de la más reciente a la más antigua |
+| `PUT /recepcion/carpeta` | `{"ruta": "proveedor/2026"}` (relativa a `RAIZ_CARPETAS_VIGILADAS`, o absoluta dentro de ella). Solo el auxiliar. Que no existe, fuera de la raíz o la de recibidos o no recibidos → **422**. El vigilante la toma en su próxima revisión |
 | `GET /transacciones?estado=EN_ALERTA` | Lista transacciones. Filtros opcionales y acumulativos (RF08): `estado`, `desde` y `hasta` (fecha de la factura, inclusive), `fecha_jornada`, `cuenta` (código PUC o su comienzo, en alguna partida del asiento) y `adquirente` (NIT o una parte). Rango al revés o cuenta que no es un código PUC → **422** |
 | `GET /transacciones/{id}` | Transacción con sus partidas, CUFE, detalle por línea y, si fue corregida, `asiento_propuesto` y `corregido_en` |
 | `GET /transacciones/{id}/eventos` | Trazabilidad: quién hizo qué, cuándo y por qué |

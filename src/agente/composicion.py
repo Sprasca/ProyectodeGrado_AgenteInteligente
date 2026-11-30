@@ -12,9 +12,12 @@ adaptadores (monkeypatch); por eso se buscan por su módulo en el momento de usa
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from functools import lru_cache
+from pathlib import Path
 
 from .application import dependencias
+from .application.carpetas import LimitesCarpetas, carpeta_a_vigilar
 from .application.cierre import CierreProgramado
 from .application.clasificar_con_nlp import ContextoNLP
 from .application.cola_llm import TrabajadorColaLLM, politica_desde
@@ -31,6 +34,7 @@ from .domain.puc import CatalogoPUC
 from .infrastructure.db.catalogo import RepositorioCatalogoSQL
 from .infrastructure.db.jornada import RepositorioHorarioSQL
 from .infrastructure.db.notificaciones import RepositorioNotificacionesSQL
+from .infrastructure.db.recepcion import RepositorioCarpetaVigiladaSQL
 from .infrastructure.db.reportes import RepositorioReportesSQL
 from .infrastructure.db.repositorio import cargar_catalogo_bd
 from .infrastructure.db.session import fabrica_compartida
@@ -117,6 +121,10 @@ def repositorio_horario() -> RepositorioHorarioSQL:
     return RepositorioHorarioSQL(fabrica_compartida())
 
 
+def repositorio_carpeta_vigilada() -> RepositorioCarpetaVigiladaSQL:
+    return RepositorioCarpetaVigiladaSQL(fabrica_compartida())
+
+
 def repositorio_notificaciones() -> RepositorioNotificacionesSQL:
     return RepositorioNotificacionesSQL(fabrica_compartida())
 
@@ -168,6 +176,13 @@ def receptor_por_defecto(configuracion: ConfiguracionRecepcion, usar_nlp: bool =
         consultar_registro=consulta_por_defecto(),
         notificar=repositorio_notificaciones().registrar,
     )
+
+
+def carpeta_a_vigilar_por_defecto() -> Callable[[], Path]:
+    """Para el vigilante: la carpeta elegida en la interfaz web (guardada en la base) o DIRECTORIO_ENTRADA."""
+    repositorio = repositorio_carpeta_vigilada()
+    limites = LimitesCarpetas.desde_settings(get_settings())
+    return lambda: carpeta_a_vigilar(repositorio, limites)
 
 
 def cierre_por_defecto() -> CierreProgramado:

@@ -104,5 +104,11 @@ tr.no-leida td { font-weight: 600; }
 .accesos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 0; list-style: none; }
 .accesos a { display: block; padding: 14px; background: var(--superficie); border: 1px solid var(--borde); border-radius: 8px; text-decoration: none; font-weight: 600; }
 details summary { cursor: pointer; color: var(--primario); }
+.ruta { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+.carpetas { list-style: none; padding: 0; margin: 8px 0 12px; max-height: 280px; overflow-y: auto; border: 1px solid var(--borde); border-radius: 6px; }
+.carpetas li { border-bottom: 1px solid var(--borde); }
+.carpetas li:last-child { border-bottom: none; }
+.carpetas a { display: block; padding: 6px 10px; text-decoration: none; }
+.carpetas a:hover { background: var(--info-fondo); }
 .htmx-request .indicador { display: inline; }
 .indicador { display: none; color: var(--tenue); }

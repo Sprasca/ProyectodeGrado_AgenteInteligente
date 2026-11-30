@@ -15,6 +15,7 @@ from ...domain.enums import (
 )
 from ...domain.jornada import Horario
 from ...domain.notificaciones import Notificacion
+from ...domain.recepcion import CarpetaVigilada
 
 
 class SolicitudCarpeta(BaseModel):
@@ -101,6 +102,13 @@ class SolicitudConsolidacion(BaseModel):
     fecha_jornada: date | None = None
 
 
+class CarpetaVigiladaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Absoluta o relativa a RAIZ_CARPETAS_VIGILADAS; siempre dentro de ella.
+    ruta: str
+
+
 class HorarioEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -117,6 +125,14 @@ class UsuarioEdicion(BaseModel):
     activo: bool | None = None
     nombre_completo: str | None = None
     email: str | None = None  # "" quita el correo
+
+
+def carpeta_vigilada_respuesta(carpeta: CarpetaVigilada) -> dict:
+    return {
+        "ruta": carpeta.ruta,
+        "actualizado_por": carpeta.actualizado_por,
+        "actualizado_en": carpeta.actualizado_en,
+    }
 
 
 def horario_respuesta(horario: Horario) -> dict:

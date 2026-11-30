@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from repositorio_carpeta_memoria import RepositorioCarpetaVigiladaMemoria
 from repositorio_catalogo_memoria import RepositorioCatalogoMemoria
 from repositorio_jornada_memoria import RepositorioHorarioMemoria
 from repositorio_memoria import RepositorioMemoria
@@ -15,6 +16,7 @@ from agente.application.clasificar_con_nlp import invalidar_catalogo
 from agente.interfaces.api.autenticacion import get_repositorio_usuarios
 from agente.interfaces.api.dependencias import (
     get_repositorio,
+    get_repositorio_carpeta_vigilada,
     get_repositorio_catalogo,
     get_repositorio_horario,
     get_repositorio_notificaciones,
@@ -35,6 +37,8 @@ def entorno_api(catalogo, usuarios_api):
     app.dependency_overrides[get_repositorio_reportes] = lambda: reportes
     app.dependency_overrides[get_repositorio_horario] = lambda: horario
     app.dependency_overrides[get_repositorio_notificaciones] = lambda: notificaciones
+    carpetas = RepositorioCarpetaVigiladaMemoria()
+    app.dependency_overrides[get_repositorio_carpeta_vigilada] = lambda: carpetas
     yield SimpleNamespace(
         cliente=TestClient(app),
         transacciones=transacciones,
@@ -43,6 +47,7 @@ def entorno_api(catalogo, usuarios_api):
         reportes=reportes,
         horario=horario,
         notificaciones=notificaciones,
+        carpetas=carpetas,
     )
     app.dependency_overrides.clear()
 

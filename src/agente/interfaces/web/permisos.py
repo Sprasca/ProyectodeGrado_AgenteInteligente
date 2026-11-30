@@ -34,6 +34,7 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     # Carga manual de facturas (RF01): el auxiliar.
     ("GET", "/cargar"): Permiso.CARGAR_FACTURAS,
     ("POST", "/cargar"): Permiso.CARGAR_FACTURAS,
+    ("POST", "/cargar/carpeta"): Permiso.CARGAR_FACTURAS,  # la carpeta que vigila la recepción automática
     # Transacciones del día, cola del LLM y detalle (solo lectura): el contador y el auxiliar.
     ("GET", "/transacciones"): Permiso.LEER,
     ("GET", "/transacciones/tabla"): Permiso.LEER,

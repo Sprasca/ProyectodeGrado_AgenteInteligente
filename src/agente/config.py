@@ -113,6 +113,9 @@ class Settings:
         self.directorio_no_recibidos = Path(
             obtener("DIRECTORIO_NO_RECIBIDOS", str(self.directorio_entrada / "no_recibidos"))
         )
+        # Recepción automática: la carpeta vigilada se elige en la interfaz web (se guarda en la base), siempre dentro
+        # de esta raíz. Sin una elegida, se vigila DIRECTORIO_ENTRADA.
+        self.raiz_carpetas_vigiladas = Path(obtener("RAIZ_CARPETAS_VIGILADAS", str(self.directorio_entrada)))
         reintentos = obtener("RECEPCION_REINTENTOS", "3").strip()
         if not reintentos.isdigit():
             raise ValueError(f"RECEPCION_REINTENTOS debe ser un número entero mayor o igual a 0, no {reintentos!r}.")

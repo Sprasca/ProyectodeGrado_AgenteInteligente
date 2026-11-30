@@ -21,6 +21,10 @@ PERMISO_POR_RUTA: dict[tuple[str, str], Permiso] = {
     # Facturas
     ("POST", "/facturas/clasificar"): Permiso.CARGAR_FACTURAS,
     ("POST", "/carpeta/procesar"): Permiso.CARGAR_FACTURAS,
+    # Carpeta vigilada por la recepción automática: la consultan el contador y el auxiliar; la cambia el auxiliar.
+    ("GET", "/recepcion/carpeta"): Permiso.LEER,
+    ("GET", "/recepcion/carpeta/historial"): Permiso.LEER,
+    ("PUT", "/recepcion/carpeta"): Permiso.CARGAR_FACTURAS,
     # Transacciones
     ("GET", "/transacciones"): Permiso.LEER,
     ("GET", "/transacciones/{id_transaccion}"): Permiso.LEER,
