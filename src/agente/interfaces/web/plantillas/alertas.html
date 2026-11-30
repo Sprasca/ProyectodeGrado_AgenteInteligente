@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titulo %}Alertas{% endblock %}
+{% block contenido %}
+<h1>Transacciones en alerta</h1>
+<p class="tenue">Las que el agente no pudo aprobar solo. Abra una para ver por qué y resolverla: aprobar, corregir el asiento o rechazar.</p>
+<div id="alertas" data-sondeo hx-get="/web/alertas/tabla" hx-headers='{"X-Sondeo": "1"}' hx-trigger="every {{ intervalo }}s, refrescar">
+  {% include "alertas/_tabla.html" %}
+</div>
+{% endblock %}

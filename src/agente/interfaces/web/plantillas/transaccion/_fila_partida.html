@@ -1,0 +1,12 @@
+<tr data-partida>
+  <td><input name="cuenta" list="cuentas-puc" inputmode="numeric" size="10" value="{{ p.cuenta if p else '' }}" aria-label="Cuenta"></td>
+  <td>
+    <select name="naturaleza" aria-label="Débito o crédito">
+      <option value="DEBITO"{% if p and p.naturaleza == "DEBITO" %} selected{% endif %}>Débito</option>
+      <option value="CREDITO"{% if p and p.naturaleza == "CREDITO" %} selected{% endif %}>Crédito</option>
+    </select>
+  </td>
+  <td class="valor"><input name="valor" inputmode="decimal" size="14" value="{{ p.valor|para_editar if p else '' }}" aria-label="Valor"></td>
+  <td><input name="descripcion" size="24" value="{{ p.descripcion if p else '' }}" aria-label="Descripción"></td>
+  <td><button type="button" class="enlace" data-quitar-partida>Quitar</button></td>
+</tr>

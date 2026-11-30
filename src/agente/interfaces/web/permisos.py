@@ -39,6 +39,12 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     ("GET", "/transacciones/tabla"): Permiso.LEER,
     ("GET", "/transacciones/{id_transaccion}"): Permiso.LEER,
     ("GET", "/transacciones/{id_transaccion}/documento"): Permiso.LEER,
+    # Revisión (RF05): la bandeja de alertas y aprobar, corregir o rechazar, solo el contador.
+    ("GET", "/alertas"): Permiso.RESOLVER_TRANSACCIONES,
+    ("GET", "/alertas/tabla"): Permiso.RESOLVER_TRANSACCIONES,
+    ("POST", "/transacciones/{id_transaccion}/aprobar"): Permiso.RESOLVER_TRANSACCIONES,
+    ("POST", "/transacciones/{id_transaccion}/corregir"): Permiso.RESOLVER_TRANSACCIONES,
+    ("POST", "/transacciones/{id_transaccion}/rechazar"): Permiso.RESOLVER_TRANSACCIONES,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -53,6 +59,7 @@ class EntradaMenu:
 
 
 MENU: tuple[EntradaMenu, ...] = (
+    EntradaMenu("Alertas", "/alertas", Permiso.RESOLVER_TRANSACCIONES),
     EntradaMenu("Jornada", "/jornada", Permiso.LEER),
     EntradaMenu("Cargar facturas", "/cargar", Permiso.CARGAR_FACTURAS),
     EntradaMenu("Transacciones del día", "/transacciones", Permiso.LEER),

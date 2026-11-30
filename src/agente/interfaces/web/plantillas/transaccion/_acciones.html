@@ -1,0 +1,52 @@
+<section class="tarjeta">
+  <h2>Resolver</h2>
+  {% if se_puede_aprobar %}
+  <form method="post" action="/web/transacciones/{{ t.id }}/aprobar" hx-post="/web/transacciones/{{ t.id }}/aprobar" class="formulario en-linea">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Observación (opcional) <input name="motivo" size="40"></label>
+    <button type="submit">Aprobar el asiento propuesto</button>
+  </form>
+  {% endif %}
+
+  {% if se_puede_corregir %}
+  <h3>Corregir el asiento</h3>
+  <form method="post" action="/web/transacciones/{{ t.id }}/corregir" hx-post="/web/transacciones/{{ t.id }}/corregir"
+        class="formulario" data-cuadre data-borrador="correccion-{{ t.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <datalist id="cuentas-puc">{% for codigo, nombre in cuentas|dictsort %}<option value="{{ codigo }}">{{ codigo }} {{ nombre }}</option>{% endfor %}</datalist>
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Cuenta</th><th>Débito o crédito</th><th class="valor">Valor</th><th>Descripción</th><th></th></tr></thead>
+        <tbody data-partidas>
+          {% set filas = t.partidas if t.partidas else [none, none] %}
+          {% for p in filas %}{% include "transaccion/_fila_partida.html" %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <template data-plantilla-partida>{% with p = none %}{% include "transaccion/_fila_partida.html" %}{% endwith %}</template>
+    <div class="acciones">
+      <button type="button" class="secundario" data-agregar-partida>Agregar partida</button>
+      <span data-cuadre-resumen class="cuadre"></span>
+      <strong data-cuadre-estado class="cuadre"></strong>
+    </div>
+    <label>Motivo de la corrección (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
+    <div class="acciones"><button type="submit" data-cuadre-guardar>Guardar la corrección</button></div>
+  </form>
+  {% endif %}
+
+  {% if se_puede_rechazar %}
+  <details>
+    <summary>Rechazar la transacción</summary>
+    <form method="post" action="/web/transacciones/{{ t.id }}/rechazar" hx-post="/web/transacciones/{{ t.id }}/rechazar"
+          class="formulario" data-borrador="rechazo-{{ t.id }}" hx-confirm="¿Rechazar la factura {{ t.numero_factura }}? Es definitivo.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Motivo del rechazo (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
+      <div class="acciones"><button type="submit" class="peligro">Rechazar</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if not (se_puede_aprobar or se_puede_corregir or se_puede_rechazar) %}
+  <p class="tenue">Esta transacción no se puede resolver en su estado actual{% if t.reporte_id %} (ya está en un reporte){% endif %}.</p>
+  {% endif %}
+</section>

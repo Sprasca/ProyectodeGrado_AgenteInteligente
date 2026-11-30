@@ -8,6 +8,7 @@
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "historyCacheSize": 0, "responseHandling": [{"code": "204", "swap": false}, {"code": "[2345]..", "swap": true}]}'>
   <link rel="stylesheet" href="/web/estatico/estilos.css">
   <script src="/web/estatico/htmx-{{ version_htmx }}.min.js" defer></script>
+  <script src="/web/estatico/pesos.js" defer></script>
   <script src="/web/estatico/app.js" defer></script>
 </head>
 <body{% if usuario %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}' data-csrf="{{ csrf }}" data-renovar-ms="{{ renovar_ms }}"{% endif %}>

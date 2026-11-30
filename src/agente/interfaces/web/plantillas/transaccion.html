@@ -16,12 +16,12 @@
 <div class="aviso info"><p>Esperando la sugerencia del modelo de lenguaje para las líneas sin regla. La pantalla de transacciones del día se actualiza sola.</p></div>
 {% endif %}
 
-{% block acciones %}{% endblock %}
-
 <div class="columnas">
   <section class="tarjeta">{% include "transaccion/_factura.html" %}</section>
   <section class="tarjeta">{% include "transaccion/_clasificacion.html" %}</section>
 </div>
+
+{% if puede(Permiso.RESOLVER_TRANSACCIONES) %}{% include "transaccion/_acciones.html" %}{% endif %}
 
 <section class="tarjeta">{% include "transaccion/_eventos.html" %}</section>
 {% endblock %}

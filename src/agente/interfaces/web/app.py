@@ -15,6 +15,7 @@ from .plantillas import DIRECTORIO
 from .rutas import bandeja as rutas_bandeja
 from .rutas import cargar as rutas_cargar
 from .rutas import jornada as rutas_jornada
+from .rutas import revision as rutas_revision
 from .rutas import sesion as rutas_sesion
 from .rutas import transacciones as rutas_transacciones
 from .sesion import COOKIE_AVISO, COOKIE_SESION, RUTA_COOKIES, renovar
@@ -49,5 +50,5 @@ async def _sesion_y_cabeceras(request: Request, call_next):
 
 
 # Un router por tema (rutas/).
-for _modulo in (rutas_sesion, rutas_bandeja, rutas_jornada, rutas_cargar, rutas_transacciones):
+for _modulo in (rutas_sesion, rutas_bandeja, rutas_jornada, rutas_cargar, rutas_transacciones, rutas_revision):
     registrar_plano(web, _modulo.router)

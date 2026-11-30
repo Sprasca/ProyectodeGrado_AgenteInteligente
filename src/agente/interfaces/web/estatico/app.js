@@ -7,6 +7,8 @@
 //    cuando el servidor acepta el formulario.
 // 3. Actualización automática: los elementos con data-sondeo no se actualizan mientras la pestaña está oculta, y
 //    se actualizan al volver a ella.
+// 4. Corrección del asiento (form[data-cuadre]): mientras el contador edita las partidas, la suma de débitos y de
+//    créditos y si cuadran (pesos.js); el botón de guardar se habilita solo si cuadra. El servidor valida igual.
 (function () {
   "use strict";
 
@@ -73,7 +75,11 @@
     if (!guardado) {
       return;
     }
-    // Los campos con el mismo nombre (las partidas del asiento) se recuperan en orden.
+    // Las partidas del asiento: tantas filas como tenía el borrador; los campos con el mismo nombre, en orden.
+    var filas = guardado.filter(function (par) { return par[0] === "cuenta"; }).length;
+    while (formulario.querySelector("template[data-plantilla-partida]") && contarPartidas(formulario) < filas) {
+      agregarPartida(formulario);
+    }
     var porNombre = {};
     camposGuardables(formulario).forEach(function (campo) {
       (porNombre[campo.name] = porNombre[campo.name] || []).push(campo);
@@ -130,8 +136,88 @@
     }
   });
 
+  // --- 4. Partidas y cuadre del asiento -----------------------------------------------------------------------
+  function contarPartidas(formulario) {
+    return formulario.querySelectorAll("[data-partida]").length;
+  }
+
+  function agregarPartida(formulario) {
+    var plantilla = formulario.querySelector("template[data-plantilla-partida]");
+    var destino = formulario.querySelector("[data-partidas]");
+    if (plantilla && destino) {
+      destino.appendChild(plantilla.content.cloneNode(true));
+    }
+  }
+
+  function actualizarCuadre(formulario) {
+    var partidas = Array.prototype.map.call(formulario.querySelectorAll("[data-partida]"), function (fila) {
+      return {
+        naturaleza: fila.querySelector("[name=naturaleza]").value,
+        valor: fila.querySelector("[name=valor]").value,
+      };
+    });
+    var cuadre = Pesos.cuadre(partidas);
+    var resumen = formulario.querySelector("[data-cuadre-resumen]");
+    var estado = formulario.querySelector("[data-cuadre-estado]");
+    var boton = formulario.querySelector("[data-cuadre-guardar]");
+    if (resumen) {
+      resumen.textContent = "Débitos: " + Pesos.formato(cuadre.debitos) + " · Créditos: " + Pesos.formato(cuadre.creditos);
+    }
+    var mensaje;
+    if (cuadre.invalidos) {
+      mensaje = "Hay valores que no se entienden: escríbalos como 1.190.000 o 1.190.000,50 (mayores que cero).";
+    } else if (cuadre.partidas < 2) {
+      mensaje = "Faltan partidas: un asiento tiene al menos dos.";
+    } else if (cuadre.diferencia !== 0) {
+      mensaje = "El asiento no cuadra: diferencia de " + Pesos.formato(Math.abs(cuadre.diferencia)) + ".";
+    } else {
+      mensaje = "El asiento cuadra.";
+    }
+    if (estado) {
+      estado.textContent = mensaje;
+      estado.className = "cuadre " + (cuadre.cuadra ? "cuadrado" : "descuadrado");
+    }
+    if (boton) {
+      boton.disabled = !cuadre.cuadra;
+    }
+  }
+
+  document.addEventListener("input", function (evento) {
+    var formulario = evento.target.closest && evento.target.closest("form[data-cuadre]");
+    if (formulario) {
+      actualizarCuadre(formulario);
+    }
+  });
+
+  document.addEventListener("change", function (evento) {
+    var formulario = evento.target.closest && evento.target.closest("form[data-cuadre]");
+    if (formulario) {
+      actualizarCuadre(formulario);
+    }
+  });
+
+  document.addEventListener("click", function (evento) {
+    var agregar = evento.target.closest && evento.target.closest("[data-agregar-partida]");
+    var quitar = evento.target.closest && evento.target.closest("[data-quitar-partida]");
+    var formulario = (agregar || quitar) && (agregar || quitar).closest("form");
+    if (!formulario) {
+      return;
+    }
+    evento.preventDefault();
+    if (agregar) {
+      agregarPartida(formulario);
+    } else {
+      quitar.closest("[data-partida]").remove();
+    }
+    if (formulario.dataset.borrador) {
+      guardarBorrador(formulario);
+    }
+    actualizarCuadre(formulario);
+  });
+
   function iniciar() {
     document.querySelectorAll("form[data-borrador]").forEach(recuperarBorrador);
+    document.querySelectorAll("form[data-cuadre]").forEach(actualizarCuadre);
   }
 
   if (document.readyState === "loading") {

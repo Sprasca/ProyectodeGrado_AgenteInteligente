@@ -40,6 +40,12 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("GET", "/transacciones/tabla"): {C, A},
     ("GET", "/transacciones/{id_transaccion}"): {C, A},
     ("GET", "/transacciones/{id_transaccion}/documento"): {C, A},
+    # Revisión: solo el contador resuelve alertas (el auxiliar es de solo lectura, manual 2.3.1).
+    ("GET", "/alertas"): {C},
+    ("GET", "/alertas/tabla"): {C},
+    ("POST", "/transacciones/{id_transaccion}/aprobar"): {C},
+    ("POST", "/transacciones/{id_transaccion}/corregir"): {C},
+    ("POST", "/transacciones/{id_transaccion}/rechazar"): {C},
 }
 
 
