@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}Cargar facturas{% endblock %}
+{% block contenido %}
+<h1>Cargar facturas</h1>
+<p class="tenue">Para las facturas que no llegaron por la recepción automática. Archivos XML de la factura electrónica (o PDF, que siempre queda para revisión del contador).</p>
+<form method="post" action="/web/cargar" enctype="multipart/form-data" class="formulario tarjeta"
+      hx-post="/web/cargar" hx-encoding="multipart/form-data" hx-select="#resultados" hx-target="#resultados" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Facturas (.xml o .pdf) <input type="file" name="archivos" accept=".xml,.pdf" multiple required></label>
+  <div class="acciones"><button type="submit">Cargar y clasificar</button><span class="indicador">Procesando…</span></div>
+</form>
+<div id="resultados">
+  {% if resultados is not none %}
+  <h2>Resultado</h2>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Archivo</th><th>Factura</th><th>Resultado</th><th class="valor">Total</th></tr></thead>
+      <tbody>
+        {% for r in resultados %}
+        <tr>
+          <td>{{ r.archivo }}</td>
+          <td>{{ r.numero }}</td>
+          <td>{% if r.error %}<span class="etiqueta RECHAZADA">No se registró</span> {{ r.error }}{% else %}<span class="etiqueta {{ r.estado }}">{{ r.estado|etiqueta }}</span>{% endif %}</td>
+          <td class="valor">{{ r.valor|pesos }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="vacio">No se seleccionó ningún archivo.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

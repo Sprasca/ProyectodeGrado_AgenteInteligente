@@ -28,6 +28,13 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("POST", "/bandeja/leer-todas"): TODOS,
     ("POST", "/bandeja/{id_notificacion}/leer"): TODOS,
     ("POST", "/bandeja/{id_notificacion}/atender"): TODOS,
+    # Jornada: la consultan y consolidan el contador y el auxiliar (el ADMIN no lee transacciones).
+    ("GET", "/jornada"): {C, A},
+    ("GET", "/jornada/estado"): {C, A},
+    ("POST", "/jornada/consolidar"): {C, A},
+    # Cargar facturas: solo el auxiliar.
+    ("GET", "/cargar"): {A},
+    ("POST", "/cargar"): {A},
 }
 
 

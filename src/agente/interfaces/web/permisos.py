@@ -27,6 +27,13 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     ("POST", "/bandeja/leer-todas"): Permiso.LEER_NOTIFICACIONES,
     ("POST", "/bandeja/{id_notificacion}/leer"): Permiso.LEER_NOTIFICACIONES,
     ("POST", "/bandeja/{id_notificacion}/atender"): Permiso.ATENDER_NOTIFICACIONES,
+    # Jornada (RF06): la consultan el contador y el auxiliar; consolidan los dos.
+    ("GET", "/jornada"): Permiso.LEER,
+    ("GET", "/jornada/estado"): Permiso.LEER,
+    ("POST", "/jornada/consolidar"): Permiso.CONSOLIDAR_REPORTES,
+    # Carga manual de facturas (RF01): el auxiliar.
+    ("GET", "/cargar"): Permiso.CARGAR_FACTURAS,
+    ("POST", "/cargar"): Permiso.CARGAR_FACTURAS,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -40,7 +47,11 @@ class EntradaMenu:
     permiso: Permiso
 
 
-MENU: tuple[EntradaMenu, ...] = (EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),)
+MENU: tuple[EntradaMenu, ...] = (
+    EntradaMenu("Jornada", "/jornada", Permiso.LEER),
+    EntradaMenu("Cargar facturas", "/cargar", Permiso.CARGAR_FACTURAS),
+    EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),
+)
 
 
 def menu_de(rol: Rol) -> list[EntradaMenu]:
