@@ -15,6 +15,7 @@ from .plantillas import DIRECTORIO
 from .rutas import auditoria as rutas_auditoria
 from .rutas import bandeja as rutas_bandeja
 from .rutas import cargar as rutas_cargar
+from .rutas import catalogo as rutas_catalogo
 from .rutas import jornada as rutas_jornada
 from .rutas import reportes as rutas_reportes
 from .rutas import revision as rutas_revision
@@ -61,6 +62,7 @@ RUTAS = (
     rutas_revision,
     rutas_reportes,
     rutas_auditoria,
+    rutas_catalogo,
 )
 for _modulo in RUTAS:
     registrar_plano(web, _modulo.router)

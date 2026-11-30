@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}Agente PUC{% endblock %} · Agente PUC</title>
-  {# Sin eval ni scripts en línea (la política de contenido los bloquea); los errores 4xx/5xx también se muestran. #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "historyCacheSize": 0, "responseHandling": [{"code": "204", "swap": false}, {"code": "[2345]..", "swap": true}]}'>
+  {# Sin eval ni scripts en línea (la política de contenido los bloquea). Los errores 4xx/5xx también se muestran
+     (en #mensajes o junto al formulario), pero cuentan como error: el borrador de lo escrito no se borra. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "historyCacheSize": 0, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
   <link rel="stylesheet" href="/web/estatico/estilos.css">
   <script src="/web/estatico/htmx-{{ version_htmx }}.min.js" defer></script>
   <script src="/web/estatico/pesos.js" defer></script>

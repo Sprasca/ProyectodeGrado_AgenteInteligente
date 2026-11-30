@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block titulo %}{{ "Regla " ~ editar if editar else "Nueva regla" }}{% endblock %}
+{% block contenido %}
+<p><a href="/web/reglas">← Reglas de clasificación</a></p>
+<h1>{% if editar %}Regla {{ editar }}{% if regla and not regla.activa %} <span class="etiqueta ANULADO">Inactiva</span>{% endif %}{% else %}Nueva regla{% endif %}</h1>
+
+{% set administra = puede(Permiso.ADMINISTRAR_CATALOGO) %}
+<section class="tarjeta" id="formulario-regla">
+  {% if errores %}
+  <div class="aviso error"><p>La regla no se guardó:</p><ul>{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if advertencias %}
+  <div class="aviso alerta">
+    <p>La regla todavía no se guardó: sus palabras clave chocan con otras reglas activas.</p>
+    <ul>{% for a in advertencias %}<li>{{ a }}</li>{% endfor %}</ul>
+    <p>Puede cambiar las palabras clave o guardarla de todos modos.</p>
+  </div>
+  {% endif %}
+  <form method="post" action="/web/reglas{{ '/' ~ editar if editar else '' }}" class="formulario"
+        hx-post="/web/reglas{{ '/' ~ editar if editar else '' }}" hx-select="#formulario-regla" hx-target="#formulario-regla" hx-swap="outerHTML"
+        data-borrador="regla-{{ editar or 'nueva' }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if not editar %}
+    <label>Código (único, por ejemplo R-4135-FERRETERIA) <input name="codigo" value="{{ valores.codigo }}" required{% if not administra %} disabled{% endif %}></label>
+    {% endif %}
+    <label>Cuenta de ingreso
+      <select name="cuenta_ingreso" required{% if not administra %} disabled{% endif %}>
+        <option value="">Elija una cuenta</option>
+        {% for c in cuentas_ingreso %}<option value="{{ c.codigo }}"{% if valores.cuenta_ingreso == c.codigo %} selected{% endif %}>{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Palabras clave (separadas por comas) <textarea name="palabras_clave" required{% if not administra %} disabled{% endif %}>{{ valores.palabras_clave }}</textarea></label>
+    <label>Descripción <input name="descripcion" value="{{ valores.descripcion }}"{% if not administra %} disabled{% endif %}></label>
+    {% if administra %}
+    <div class="acciones">
+      <button type="submit" name="confirmar" value="false">Guardar</button>
+      {% if advertencias %}<button type="submit" name="confirmar" value="true" class="secundario">Guardar de todos modos</button>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+</section>
+
+{% if editar and regla and administra %}
+<div class="acciones">
+  {% if regla.activa %}
+  <form method="post" action="/web/reglas/{{ editar }}/desactivar" hx-post="/web/reglas/{{ editar }}/desactivar" hx-confirm="¿Desactivar la regla {{ editar }}? Dejará de clasificar.">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="peligro">Desactivar</button>
+  </form>
+  {% else %}
+  <form method="post" action="/web/reglas/{{ editar }}/activar" hx-post="/web/reglas/{{ editar }}/activar">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Activar</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if editar %}
+<section class="tarjeta">
+  <h2>Historial</h2>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Fecha y hora</th><th>Cambio</th><th>Quién</th><th>Palabras clave después</th></tr></thead>
+      <tbody>
+        {% for h in historial %}
+        <tr>
+          <td>{{ h.fecha|fecha_hora }}</td>
+          <td>{{ h.accion|etiqueta }}</td>
+          <td>{{ h.usuario or "Siembra inicial" }}</td>
+          <td class="tenue">{{ (h.despues or {}).get("palabras_clave", [])|join(", ") }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="vacio">Sin cambios desde la siembra.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

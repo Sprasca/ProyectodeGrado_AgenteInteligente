@@ -55,6 +55,16 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("POST", "/reportes/{id_reporte}/anular"): {C},
     # Auditoría (RF08): lectura del contador y del auxiliar.
     ("GET", "/auditoria"): {C, A},
+    # Catálogo: lectura del contador y del auxiliar; solo el contador crea, edita, activa y desactiva.
+    ("GET", "/reglas"): {C, A},
+    ("GET", "/reglas/nueva"): {C},
+    ("POST", "/reglas"): {C},
+    ("GET", "/reglas/{codigo}"): {C, A},
+    ("POST", "/reglas/{codigo}"): {C},
+    ("POST", "/reglas/{codigo}/activar"): {C},
+    ("POST", "/reglas/{codigo}/desactivar"): {C},
+    ("GET", "/cuentas"): {C, A},
+    ("POST", "/cuentas"): {C},
 }
 
 
