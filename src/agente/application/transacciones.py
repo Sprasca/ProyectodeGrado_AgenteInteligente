@@ -13,6 +13,9 @@ from collections.abc import Sequence
 from ..domain.asiento import Partida
 from ..domain.documento import DocumentoOriginal
 from ..domain.enums import EstadoTransaccion
+from ..domain.factura import Factura
+from ..domain.transacciones import CriteriosBusqueda
+from . import dependencias
 from .puertos.transacciones import EventoTransaccion, RepositorioTransacciones, TransaccionRegistrada
 
 
@@ -20,6 +23,13 @@ def listar_transacciones(
     repositorio: RepositorioTransacciones, estado: EstadoTransaccion | None = None
 ) -> list[TransaccionRegistrada]:
     return repositorio.listar(estado)
+
+
+def buscar_transacciones(
+    repositorio: RepositorioTransacciones, criterios: CriteriosBusqueda, limite: int | None = None
+) -> list[TransaccionRegistrada]:
+    """RF08: por rango de fechas de la factura, jornada, estado, cuenta PUC y adquirente (ver CriteriosBusqueda)."""
+    return repositorio.buscar(criterios, limite)
 
 
 def obtener_transaccion(
@@ -31,6 +41,18 @@ def obtener_transaccion(
 def documento_original(repositorio: RepositorioTransacciones, id_transaccion: uuid.UUID) -> DocumentoOriginal | None:
     """El archivo tal como se recibió (None si no se guardó). TransaccionNoEncontradaError si no existe."""
     return repositorio.documento(id_transaccion)
+
+
+def factura_del_documento(repositorio: RepositorioTransacciones, id_transaccion: uuid.UUID) -> Factura | None:
+    """
+    El documento original leído como factura (para mostrarla legible: número, emisor, adquirente, líneas,
+    impuestos, retenciones y total), con el mismo lector de la recepción. None si no se guardó el documento.
+    TransaccionNoEncontradaError si no existe; los errores del lector si el documento ya no se puede leer.
+    """
+    documento = repositorio.documento(id_transaccion)
+    if documento is None:
+        return None
+    return dependencias.leer_documento(documento.contenido, documento.tipo)
 
 
 def eventos_transaccion(repositorio: RepositorioTransacciones, id_transaccion: uuid.UUID) -> list[EventoTransaccion]:

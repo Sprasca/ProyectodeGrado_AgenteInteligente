@@ -1,0 +1,50 @@
+<p class="tenue">
+  {{ transacciones|length }} recibidas{% for estado, cantidad in por_estado|dictsort %} · {{ estado|etiqueta }}: {{ cantidad }}{% endfor %}.
+  Actualizado a las {{ ahora|fecha_hora }}.
+</p>
+<section>
+  <h2>Cola del modelo de lenguaje</h2>
+  {% if en_cola %}
+  <p class="tenue">Facturas cuyas líneas sin regla esperan la sugerencia del modelo de lenguaje. Salen solas de la cola; mientras estén en ella no se puede consolidar la jornada.</p>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Factura</th><th>Recibida</th><th>Esperando</th><th class="valor">Valor</th></tr></thead>
+      <tbody>
+        {% for t in en_cola %}
+        <tr>
+          <td><a href="/web/transacciones/{{ t.id }}">{{ t.numero_factura }}</a></td>
+          <td>{{ t.creado_en|fecha_hora }}</td>
+          <td>{% if t.creado_en %}{{ ((ahora - t.creado_en).total_seconds() // 60)|int }} min{% endif %}</td>
+          <td class="valor">{{ t.valor_total|pesos }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="vacio">No hay facturas esperando al modelo de lenguaje.</p>
+  {% endif %}
+</section>
+<section>
+  <h2>Todas las de la jornada</h2>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Recibida</th><th>Factura</th><th>Fecha</th><th>Adquirente (NIT)</th><th>Estado</th><th class="valor">Confianza</th><th class="valor">Valor</th></tr></thead>
+      <tbody>
+        {% for t in transacciones %}
+        <tr>
+          <td>{{ t.creado_en|fecha_hora }}</td>
+          <td><a href="/web/transacciones/{{ t.id }}">{{ t.numero_factura }}</a></td>
+          <td>{{ t.fecha|fecha }}</td>
+          <td>{{ t.nit_adquirente }}</td>
+          <td><span class="etiqueta {{ t.estado }}">{{ t.estado|etiqueta }}</span></td>
+          <td class="valor">{{ t.confianza|porcentaje(fraccion=true) }}</td>
+          <td class="valor">{{ t.valor_total|pesos }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="vacio">No se han recibido facturas en esta jornada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

@@ -11,6 +11,8 @@ con número provisional (SIN-NUMERO-...), que no usan `nuevo_numero`.
 import hashlib
 import re
 import uuid
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -38,7 +40,8 @@ from agente.domain.errors import (
     TransaccionNoEncontradaError,
     TransicionInvalidaError,
 )
-from agente.domain.factura import MOTIVO_SIN_NUMERO
+from agente.domain.factura import MOTIVO_SIN_NUMERO, Tercero
+from agente.domain.transacciones import CriteriosBusqueda
 from agente.infrastructure.db.transacciones import CuentaNoSembradaError
 
 
@@ -241,7 +244,6 @@ class ContratoRepositorio:
         assert t.asiento_propuesto is None
         assert t.corregido_en is None
 
-
     def test_corregir_asiento_descuadrado_no_cambia_nada(self, repo, nuevo_numero, catalogo):
         id_ = repo.guardar(resultado_alerta_con_asiento(catalogo, nuevo_numero()))
         antes = repo.obtener(id_)
@@ -302,9 +304,7 @@ class ContratoRepositorio:
         # Tras el rechazo, la misma factura se puede guardar sin problema.
         assert repo.guardar(resultado_aprobado(catalogo, numero))
 
-    def test_corregir_con_cuenta_no_sembrada_lanza_error_y_no_cambia_nada(
-        self, repo_extendido, nuevo_numero, catalogo
-    ):
+    def test_corregir_con_cuenta_no_sembrada_lanza_error_y_no_cambia_nada(self, repo_extendido, nuevo_numero, catalogo):
         id_ = repo_extendido.guardar(resultado_alerta_con_asiento(catalogo, nuevo_numero()))
         antes = repo_extendido.obtener(id_)
 
@@ -532,3 +532,56 @@ class ContratoRepositorio:
             documento = DocumentoOriginal.recibido("f.xml", TipoDocumento.XML, contenido)
             repo.guardar(resultado_alerta_sin_asiento(catalogo, nuevo_numero()), documento=documento)
 
+    # --- búsqueda (RF08) --------------------------------------------------------------------------
+
+    def _con(self, resultado, *, nit: str, fecha: date):
+        factura = replace(resultado.factura, adquirente=Tercero(nit, "Cliente de la búsqueda"), fecha=fecha)
+        return replace(resultado, factura=factura)
+
+    def _tres(self, repo, nuevo_numero, catalogo):
+        """Tres transacciones de un adquirente único (no chocan con otras de la base)."""
+        nit = f"9{uuid.uuid4().int % 10**9:09d}"
+        ids = {
+            "marzo": repo.guardar(
+                self._con(resultado_aprobado(catalogo, nuevo_numero()), nit=nit, fecha=date(2025, 3, 1))
+            ),
+            "abril": repo.guardar(
+                self._con(resultado_alerta_con_asiento(catalogo, nuevo_numero()), nit=nit, fecha=date(2025, 4, 10))
+            ),
+            "sin_asiento": repo.guardar(
+                self._con(resultado_alerta_sin_asiento(catalogo, nuevo_numero()), nit=nit, fecha=date(2025, 4, 20))
+            ),
+        }
+        return nit, ids
+
+    def test_buscar_por_adquirente_y_rango_de_fechas(self, repo, nuevo_numero, catalogo):
+        nit, ids = self._tres(repo, nuevo_numero, catalogo)
+        assert {t.id for t in repo.buscar(CriteriosBusqueda(adquirente=nit))} == set(ids.values())
+        assert {t.id for t in repo.buscar(CriteriosBusqueda(adquirente=nit[2:8]))} == set(ids.values())
+        en_abril = CriteriosBusqueda(adquirente=nit, desde=date(2025, 4, 1), hasta=date(2025, 4, 10))
+        assert [t.id for t in repo.buscar(en_abril)] == [ids["abril"]]  # los extremos se incluyen
+        assert repo.buscar(CriteriosBusqueda(adquirente=nit, desde=date(2025, 5, 1))) == []
+
+    def test_buscar_por_estado_y_cuenta(self, repo, nuevo_numero, catalogo):
+        nit, ids = self._tres(repo, nuevo_numero, catalogo)
+        alerta = CriteriosBusqueda(adquirente=nit, estado=EstadoTransaccion.EN_ALERTA)
+        assert {t.id for t in repo.buscar(alerta)} == {ids["abril"], ids["sin_asiento"]}
+        # La cuenta (o su comienzo) en alguna partida del asiento: la que no tiene asiento no aparece.
+        cuenta = catalogo.cuenta_iva()
+        con_iva = {t.id for t in repo.buscar(CriteriosBusqueda(adquirente=nit, cuenta=cuenta))}
+        assert con_iva == {ids["marzo"], ids["abril"]}
+        assert {t.id for t in repo.buscar(CriteriosBusqueda(adquirente=nit, cuenta=cuenta[:2]))} == con_iva
+        assert repo.buscar(CriteriosBusqueda(adquirente=nit, cuenta="9")) == []
+
+    def test_buscar_por_jornada_y_con_limite(self, repo, nuevo_numero, catalogo):
+        nit, ids = self._tres(repo, nuevo_numero, catalogo)
+        jornada = repo.obtener(ids["marzo"]).fecha_jornada
+        mismas = {t.id for t in repo.buscar(CriteriosBusqueda(adquirente=nit, fecha_jornada=jornada))}
+        assert mismas == set(ids.values())
+        assert repo.buscar(CriteriosBusqueda(adquirente=nit, fecha_jornada=date(2000, 1, 1))) == []
+        assert len(repo.buscar(CriteriosBusqueda(adquirente=nit), limite=2)) == 2
+
+    def test_buscar_trata_los_comodines_como_texto(self, repo, nuevo_numero, catalogo):
+        self._tres(repo, nuevo_numero, catalogo)
+        assert repo.buscar(CriteriosBusqueda(adquirente="%")) == []
+        assert repo.buscar(CriteriosBusqueda(adquirente="_")) == []

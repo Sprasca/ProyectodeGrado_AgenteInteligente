@@ -49,6 +49,7 @@ from ...domain.puc import CatalogoPUC
 from ...domain.reportes import exigir_sin_reporte
 from ...domain.resultado import ResultadoClasificacion
 from ...domain.transacciones import (
+    CriteriosBusqueda,
     exigir_motivo,
     motivo_opcional,
     validar_aprobacion,
@@ -442,6 +443,35 @@ class RepositorioSQL:
         )
         if estado is not None:
             consulta = consulta.where(TransaccionModel.estado == estado.value)
+        with self._transaccion() as sesion:
+            return [a_registro(t) for t in sesion.scalars(consulta)]
+
+    def buscar(self, criterios: CriteriosBusqueda, limite: int | None = None) -> list[TransaccionRegistrada]:
+        """La misma regla que CriteriosBusqueda.cumple (la usa el repositorio en memoria)."""
+        consulta = (
+            select(TransaccionModel)
+            .options(selectinload(TransaccionModel.partidas))
+            .order_by(TransaccionModel.creado_en, TransaccionModel.numero_factura)
+        )
+        if criterios.desde is not None:
+            consulta = consulta.where(TransaccionModel.fecha >= criterios.desde)
+        if criterios.hasta is not None:
+            consulta = consulta.where(TransaccionModel.fecha <= criterios.hasta)
+        if criterios.fecha_jornada is not None:
+            consulta = consulta.where(TransaccionModel.fecha_jornada == criterios.fecha_jornada)
+        if criterios.estado is not None:
+            consulta = consulta.where(TransaccionModel.estado == criterios.estado.value)
+        if criterios.adquirente is not None:
+            texto = criterios.adquirente.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            consulta = consulta.where(TransaccionModel.nit_adquirente.ilike(f"%{texto}%", escape="\\"))
+        if criterios.cuenta is not None:  # solo dígitos (lo valida CriteriosBusqueda)
+            con_la_cuenta = select(PartidaModel.id).where(
+                PartidaModel.transaccion_id == TransaccionModel.id,
+                PartidaModel.cuenta_codigo.startswith(criterios.cuenta),
+            )
+            consulta = consulta.where(con_la_cuenta.exists())
+        if limite is not None:
+            consulta = consulta.limit(limite)
         with self._transaccion() as sesion:
             return [a_registro(t) for t in sesion.scalars(consulta)]
 

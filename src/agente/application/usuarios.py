@@ -22,6 +22,11 @@ def usuario_activo(repositorio: RepositorioUsuarios, id_usuario: int) -> Usuario
     return usuario if usuario is not None and usuario.activo else None
 
 
+def nombres_por_id(repositorio: RepositorioUsuarios) -> dict[int, str]:
+    """El nombre completo de cada usuario, para mostrar quién hizo cada cosa en la trazabilidad (RF08)."""
+    return {u.id: u.nombre_completo for u in repositorio.listar()}
+
+
 def listar_usuarios(repositorio: RepositorioUsuarios) -> list[Usuario]:
     return repositorio.listar()
 

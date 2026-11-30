@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from agente.domain.enums import EstadoTransaccion, Rol
+from agente.domain.enums import EstadoLinea, EstadoTransaccion, TipoEvento
 from agente.interfaces.web.formato import (
     ETIQUETAS,
     etiqueta,
@@ -80,7 +80,22 @@ def test_numeros_y_porcentajes():
 
 
 def test_todos_los_estados_y_roles_tienen_nombre_en_espanol():
-    for valor in (*EstadoTransaccion, *Rol):
-        assert valor in ETIQUETAS
+    for tipo in ETIQUETAS:
+        for valor in tipo:
+            assert etiqueta(valor) != valor.value, valor
     assert etiqueta(EstadoTransaccion.EN_ALERTA) == "En alerta"
+    # Dos enumeraciones con el mismo valor no se pisan.
+    assert etiqueta(EstadoLinea.CLASIFICADA) == "Clasificada por una regla"
+    assert etiqueta(TipoEvento.CLASIFICADA) == "Clasificada"
     assert etiqueta(None) == ""
+
+
+def test_un_dato_que_falta_o_no_es_numero_se_muestra_vacio():
+    """Las transacciones de fases anteriores pueden no traer algún campo del detalle (p. ej. la confianza)."""
+    from jinja2 import Undefined
+
+    indefinido = Undefined(name="confianza")
+    for filtro in (pesos, numero, fecha, fecha_hora):
+        assert filtro(indefinido) == "" and filtro(None) == ""
+    assert porcentaje(indefinido, fraccion=True) == "" and porcentaje("no-es-numero") == ""
+    assert pesos("NaN") == "" and fecha("no-es-fecha") == "" and fecha_hora("ayer") == ""

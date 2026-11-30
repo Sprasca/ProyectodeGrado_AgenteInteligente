@@ -3,11 +3,13 @@
 Las comparten todas las implementaciones del repositorio para que se comporten igual.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date
 
 from .asiento import AsientoContable, Partida
 from .enums import EstadoTransaccion
-from .errors import MotivoInvalidoError, TransicionInvalidaError
+from .errors import DatosInvalidosError, MotivoInvalidoError, TransicionInvalidaError
 from .puc import CatalogoPUC
 
 ESTADOS_CORREGIBLES = frozenset({EstadoTransaccion.EN_ALERTA, EstadoTransaccion.APROBADA_AUTOMATICA})
@@ -66,3 +68,58 @@ def validar_correccion(
     for p in asiento.partidas:
         catalogo.obtener(p.cuenta)
     return asiento
+
+
+# --- búsqueda (RF08: trazabilidad por fechas, estado, cuenta PUC y adquirente) ---------------------------------
+
+
+@dataclass(frozen=True)
+class CriteriosBusqueda:
+    """
+    Filtros de la consulta de transacciones (RF08). Todos opcionales y acumulativos:
+    - desde / hasta: la fecha de la factura, inclusive.
+    - fecha_jornada: la jornada contable a la que pertenece.
+    - estado.
+    - cuenta: código PUC o su comienzo ("4135" incluye "413505"): alguna partida del asiento usa esa cuenta.
+    - adquirente: el NIT del adquirente o una parte de él.
+    DatosInvalidosError si el rango de fechas está al revés o la cuenta no es un código PUC.
+    """
+
+    desde: date | None = None
+    hasta: date | None = None
+    fecha_jornada: date | None = None
+    estado: EstadoTransaccion | None = None
+    cuenta: str | None = None
+    adquirente: str | None = None
+
+    def __post_init__(self) -> None:
+        cuenta = (self.cuenta or "").strip() or None
+        adquirente = (self.adquirente or "").strip() or None
+        object.__setattr__(self, "cuenta", cuenta)
+        object.__setattr__(self, "adquirente", adquirente)
+        errores = []
+        if self.desde and self.hasta and self.desde > self.hasta:
+            errores.append("La fecha inicial del rango es posterior a la final.")
+        if cuenta is not None and not cuenta.isdigit():
+            errores.append(f"La cuenta debe ser un código PUC (solo dígitos), no «{cuenta}».")
+        if errores:
+            raise DatosInvalidosError(errores)
+
+    def cumple(
+        self,
+        *,
+        fecha: date,
+        fecha_jornada: date | None,
+        estado: EstadoTransaccion,
+        nit_adquirente: str,
+        cuentas: Iterable[str],
+    ) -> bool:
+        """La misma regla que aplica la consulta SQL (infrastructure/db/transacciones.py)."""
+        return (
+            (self.desde is None or fecha >= self.desde)
+            and (self.hasta is None or fecha <= self.hasta)
+            and (self.fecha_jornada is None or fecha_jornada == self.fecha_jornada)
+            and (self.estado is None or estado == self.estado)
+            and (self.adquirente is None or self.adquirente.lower() in nit_adquirente.lower())
+            and (self.cuenta is None or any(c.startswith(self.cuenta) for c in cuentas))
+        )

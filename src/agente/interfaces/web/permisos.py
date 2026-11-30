@@ -34,6 +34,11 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     # Carga manual de facturas (RF01): el auxiliar.
     ("GET", "/cargar"): Permiso.CARGAR_FACTURAS,
     ("POST", "/cargar"): Permiso.CARGAR_FACTURAS,
+    # Transacciones del día, cola del LLM y detalle (solo lectura): el contador y el auxiliar.
+    ("GET", "/transacciones"): Permiso.LEER,
+    ("GET", "/transacciones/tabla"): Permiso.LEER,
+    ("GET", "/transacciones/{id_transaccion}"): Permiso.LEER,
+    ("GET", "/transacciones/{id_transaccion}/documento"): Permiso.LEER,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -50,6 +55,7 @@ class EntradaMenu:
 MENU: tuple[EntradaMenu, ...] = (
     EntradaMenu("Jornada", "/jornada", Permiso.LEER),
     EntradaMenu("Cargar facturas", "/cargar", Permiso.CARGAR_FACTURAS),
+    EntradaMenu("Transacciones del día", "/transacciones", Permiso.LEER),
     EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),
 )
 
