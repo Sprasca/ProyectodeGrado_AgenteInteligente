@@ -27,7 +27,6 @@ from ...domain.enums import (
     Naturaleza,
     Rol,
     TipoEvento,
-    TipoNotificacion,
     TipoReporte,
 )
 from ...domain.factura import (
@@ -39,6 +38,7 @@ from ...domain.factura import (
     CODIGO_RETE_IVA,
 )
 from ...domain.jornada import ZONA_COLOMBIA
+from ...domain.notificaciones import TITULOS
 
 CENTAVO = Decimal("0.01")
 
@@ -81,18 +81,8 @@ ETIQUETAS: dict[Enum, str] = {
     AccionHistorial.DESACTIVAR: "Desactivada",
     ClaseNotificacion.CONTABLE: "Contable",
     ClaseNotificacion.TECNICA: "Técnica",
-    TipoNotificacion.TRANSACCION_EN_ALERTA: "Transacción en alerta",
-    TipoNotificacion.CONSOLIDACION_BLOQUEADA: "Consolidación bloqueada",
-    TipoNotificacion.REPORTE_DISPONIBLE: "Reporte disponible",
-    TipoNotificacion.FACTURA_DUPLICADA: "Factura duplicada",
-    TipoNotificacion.DESCUADRE: "Descuadre",
-    TipoNotificacion.EXPORTACION_FALLIDA: "Exportación fallida",
-    TipoNotificacion.JORNADA_SIN_CIERRE: "Jornada sin cierre",
-    TipoNotificacion.ARCHIVO_NO_RECIBIDO: "Archivo no recibido",
-    TipoNotificacion.DIRECTORIO_NO_DISPONIBLE: "Carpeta de entrada no disponible",
-    TipoNotificacion.ERROR_RECEPCION: "Error al recibir un archivo",
-    TipoNotificacion.CORREO_NO_ENVIADO: "Correo no enviado",
-    TipoNotificacion.LLM_NO_DISPONIBLE: "Modelo de lenguaje no disponible",
+    # Las notificaciones, con el título que les da el dominio.
+    **TITULOS,
 }
 
 # Tributos y retenciones de la factura, por su código DIAN (ver agente.domain.factura).

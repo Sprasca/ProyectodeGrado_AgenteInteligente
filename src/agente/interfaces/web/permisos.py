@@ -21,6 +21,12 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     ("GET", "/"): None,
     ("POST", "/salir"): None,
     ("POST", "/sesion/renovar"): None,
+    # Bandeja de notificaciones (RF04): los tres roles, cada uno con las suyas.
+    ("GET", "/bandeja"): Permiso.LEER_NOTIFICACIONES,
+    ("GET", "/bandeja/no-leidas"): Permiso.LEER_NOTIFICACIONES,
+    ("POST", "/bandeja/leer-todas"): Permiso.LEER_NOTIFICACIONES,
+    ("POST", "/bandeja/{id_notificacion}/leer"): Permiso.LEER_NOTIFICACIONES,
+    ("POST", "/bandeja/{id_notificacion}/atender"): Permiso.ATENDER_NOTIFICACIONES,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -34,7 +40,7 @@ class EntradaMenu:
     permiso: Permiso
 
 
-MENU: tuple[EntradaMenu, ...] = ()
+MENU: tuple[EntradaMenu, ...] = (EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),)
 
 
 def menu_de(rol: Rol) -> list[EntradaMenu]:

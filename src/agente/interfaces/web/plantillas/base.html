@@ -20,7 +20,11 @@
       {% endfor %}
     </nav>
     <div class="usuario">
-      {% block contador %}{% endblock %}
+      {% if puede(Permiso.LEER_NOTIFICACIONES) %}
+      {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
+      <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'
+            hx-trigger="load, every {{ intervalo }}s, refrescar, notificaciones-cambiaron from:body"></span>
+      {% endif %}
       <span>{{ usuario.nombre_completo }} · {{ usuario.rol|etiqueta }}</span>
       <form method="post" action="/web/salir">
         <input type="hidden" name="csrf" value="{{ csrf }}">

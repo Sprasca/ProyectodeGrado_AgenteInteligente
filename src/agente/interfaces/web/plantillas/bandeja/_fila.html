@@ -1,0 +1,29 @@
+<tr id="notificacion-{{ n.id }}"{% if not n.leida_en %} class="no-leida"{% endif %}>
+  <td>{{ (n.actualizada_en or n.creada_en)|fecha_hora }}</td>
+  <td><span class="etiqueta {{ n.tipo }}">{{ n.tipo|etiqueta }}</span><br><span class="tenue">{{ n.clase|etiqueta }}</span></td>
+  <td>
+    {{ n.mensaje }}
+  </td>
+  <td>
+    {% if n.atendida_en %}Atendida el {{ n.atendida_en|fecha_hora }}{% if n.resolucion %}<br><span class="tenue">{{ n.resolucion }}</span>{% endif %}
+    {% elif n.informativa %}Informativa
+    {% else %}Pendiente{% endif %}
+    {% if not n.leida_en %}<br><strong>Sin leer</strong>{% endif %}
+  </td>
+  <td>
+    <div class="acciones">
+      {% if not n.leida_en %}
+      <form method="post" action="/web/bandeja/{{ n.id }}/leer" hx-post="/web/bandeja/{{ n.id }}/leer" hx-target="#notificacion-{{ n.id }}" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="secundario">Marcar leída</button>
+      </form>
+      {% endif %}
+      {% if n.se_atiende_a_mano and not n.atendida_en and not n.informativa and puede(Permiso.ATENDER_NOTIFICACIONES) %}
+      <form method="post" action="/web/bandeja/{{ n.id }}/atender" hx-post="/web/bandeja/{{ n.id }}/atender" hx-target="#notificacion-{{ n.id }}" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Marcar atendida</button>
+      </form>
+      {% endif %}
+    </div>
+  </td>
+</tr>

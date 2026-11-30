@@ -22,6 +22,12 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("GET", "/"): TODOS,
     ("POST", "/salir"): TODOS,
     ("POST", "/sesion/renovar"): TODOS,
+    # Bandeja de notificaciones: los tres roles, cada uno con las suyas.
+    ("GET", "/bandeja"): TODOS,
+    ("GET", "/bandeja/no-leidas"): TODOS,
+    ("POST", "/bandeja/leer-todas"): TODOS,
+    ("POST", "/bandeja/{id_notificacion}/leer"): TODOS,
+    ("POST", "/bandeja/{id_notificacion}/atender"): TODOS,
 }
 
 
