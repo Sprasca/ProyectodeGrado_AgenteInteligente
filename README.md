@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 7A (arquitectura limpia, sin cambios de comportamiento) En Pruebas
+## Estado: Fase 7B (interfaz web por rol) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -24,6 +24,7 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Clasificación inteligente (RF03): base de conocimiento del PUC con el texto oficial del Decreto 2650, embeddings locales y pgvector, LLM entre las cuentas recuperadas, evidencia, confianza y tiempos | Listo, con pruebas unitarias y de integración; calibración provisional |
 | Reporte diario: horario de la jornada, reportes parciales y de cierre, cierre programado (RF06), exportación a XML validado con XSD (RF07), anulación | Listo, con pruebas unitarias y de integración |
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
+| Interfaz web por rol (Jinja2 y htmx) en `/web`: alertas y revisión en tres pasos, factura legible, cuadre en pantalla, jornada, carga de facturas, reportes, auditoría (RF08), reglas, horario, usuarios y bandeja (ver *Interfaz web*) | Listo, con pruebas |
 | Arquitectura limpia: puertos de la aplicación, raíz de composición, API por routers, vigilante como adaptador de entrada y reglas de dependencia verificadas con import-linter (ver *Arquitectura*) | Listo, con las mismas pruebas de antes |
 | Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
@@ -35,7 +36,7 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 
 ```text
           ┌───────────────────────────────────────────────────────────────┐
-          │ interfaces/          API REST (routers), vigilante, web (7B)  │  adaptadores de ENTRADA
+          │ interfaces/          API REST (routers), vigilante, web       │  adaptadores de ENTRADA
           │ scripts/             sembrar, indexar, recibir_facturas...    │
           └──────────────┬──────────────────────────────┬─────────────────┘
                          │ usa                          │ pide los adaptadores
@@ -71,12 +72,13 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 **Qué va en cada carpeta** (`src/agente/`):
 
 - `domain/`: las reglas del negocio, sin E/S ni frameworks: catálogo PUC, emparejamiento por reglas, asiento y su cuadre, estados de las transacciones y reportes, notificaciones (quién las recibe y con qué texto), jornada, cola del LLM (sus límites). No nombra a ningún proveedor (por ejemplo, Groq): el adaptador del LLM informa su nombre y sus variables, y los mensajes los reciben como datos.
-- `application/`: los casos de uso (clasificar y registrar una factura, la cola del LLM, recepción, reportes y exportación, cierre programado, correo, indexación, y resolver y consultar transacciones, catálogo, usuarios, horario y bandeja). Reciben sus dependencias por parámetro o en el constructor.
+- `application/`: los casos de uso (clasificar y registrar una factura, la cola del LLM, recepción, reportes y exportación, cierre programado, correo, indexación, y resolver, buscar (RF08) y consultar transacciones, catálogo, usuarios, horario y bandeja). Reciben sus dependencias por parámetro o en el constructor. `application/permisos.py`: qué puede hacer cada rol (`Permiso` y `PERMISOS_POR_ROL`), compartido por la API y la web.
   - `application/puertos/`: las interfaces (`Protocol`) que la aplicación necesita del exterior: repositorios, embeddings y base de conocimiento, LLM, lectura de documentos, correo, generador del XML, cola persistente; y sus errores (`RepositorioNoDisponibleError`, `ErrorLLM`, `ErrorEmbeddings`...).
   - `application/dependencias.py`: lo que un caso de uso usa **cuando quien lo llama no se lo pasa** (el catálogo, el lector de documentos, el contexto del LLM...). Lo registra `composicion.py` al importarse; si nadie lo registró, el caso de uso falla con `ComposicionPendienteError` y un mensaje claro.
 - `infrastructure/`: los adaptadores de salida que implementan los puertos: `db/` (PostgreSQL y pgvector con SQLAlchemy), `conocimiento/` (fastembed y el texto del Decreto 2650), `llm/` (Groq), `dian/` (XML UBL y PDF), `erp/` (XML del reporte y su XSD), `notificaciones/` (SMTP), `seguridad/` (Argon2id).
 - `interfaces/`: los adaptadores de entrada.
-  - `interfaces/api/`: la API REST. `app.py` (la aplicación, su ciclo de vida, CORS), `rutas/` (un router por tema: autenticación, facturas, transacciones, catálogo, reportes y jornada, notificaciones, usuarios), `esquemas.py` (entrada y salida), `dependencias.py`, `autenticacion.py` (JWT), `permisos.py` (la matriz de permisos por rol) y `errores.py` (código HTTP de cada error).
+  - `interfaces/api/`: la API REST. `app.py` (la aplicación, su ciclo de vida, CORS), `rutas/` (un router por tema: autenticación, facturas, transacciones, catálogo, reportes y jornada, notificaciones, usuarios), `esquemas.py` (entrada y salida), `dependencias.py`, `autenticacion.py` (JWT), `permisos.py` (qué permiso exige cada ruta) y `errores.py` (código HTTP de cada error, en una tabla que también usa la web).
+  - `interfaces/web/`: la interfaz web (ver *Interfaz web*). `app.py` (la subaplicación montada en `/web`, sus cabeceras de seguridad), `sesion.py` (cookie, renovación, inactividad y CSRF), `permisos.py` (qué permiso exige cada pantalla y el menú de cada rol), `formato.py` (pesos, fechas de Colombia y textos en español), `errores.py`, `rutas/` (un router por pantalla), `plantillas/` (Jinja2) y `estatico/` (htmx 2.0.4, `app.js`, `pesos.js` y los estilos).
   - `interfaces/vigilante/`: el proceso de recepción automática (`proceso.py`) y su vigilante de la carpeta (`vigilante.py`), con el cierre programado, la indexación, el correo y el trabajador de la cola.
 - `composicion.py`: la raíz de composición, el único módulo que crea adaptadores concretos (repositorios SQL, Groq, fastembed, SMTP...) y los conecta con los casos de uso. La usan la API, el vigilante y los scripts.
 - `config.py`: la configuración (`.env` y variables de entorno). No importa nada del proyecto. La aplicación la lee para sus valores por defecto (umbral de confianza, límites de la cola...); la composición, para construir los adaptadores; el dominio nunca. Es lo más simple que respeta la regla: pasar cada valor por parámetro desde la composición cambiaría las firmas de todos los casos de uso sin ganar aislamiento, porque `config` no tiene dependencias.
@@ -88,7 +90,7 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 2. El caso de uso va en `application/`: recibe lo que necesita del exterior por parámetro, tipado con un puerto de `application/puertos/`. Si el puerto no existe, se agrega allí (un `Protocol` y sus errores).
 3. El adaptador que implementa un puerto nuevo va en `infrastructure/`, con una prueba de integración. Si hace falta, se agrega a las pruebas de contrato que comparten la versión en memoria (`tests/*_memoria.py`) y la de PostgreSQL.
 4. Se conecta en `composicion.py`: es el único lugar que lo construye.
-5. El endpoint (o la pantalla) va en `interfaces/`: valida la entrada, llama al caso de uso con las dependencias de `interfaces/api/dependencias.py` y presenta el resultado, sin lógica de negocio. Toda ruta nueva se agrega a la matriz de `interfaces/api/permisos.py`, con sus pruebas de 401 y 403.
+5. El endpoint (o la pantalla) va en `interfaces/`: valida la entrada, llama al caso de uso con las dependencias de `interfaces/api/dependencias.py` y presenta el resultado, sin lógica de negocio. Toda ruta nueva se agrega a la matriz de `interfaces/api/permisos.py` (o, si es una pantalla, a la de `interfaces/web/permisos.py`), con sus pruebas de 401 y 403 (en la web, redirección al inicio de sesión y 403).
 6. `uv run ruff check .`, `uv run lint-imports`, `uv run pytest` y `uv run pytest -m integracion`.
 
 ## Requisitos
@@ -116,6 +118,9 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 | `JWT_MINUTOS` | Vigencia del token, en minutos (60 por defecto) |
 | `FUENTE_CATALOGO` | `bd` (por defecto) o `csv` (ver abajo) |
 | `CORS_ORIGENES` | Orígenes del navegador que pueden llamar la API, separados por comas. **Vacío por defecto**: ninguno. No acepta `*` |
+| `SESION_WEB_INACTIVIDAD_MIN` | Minutos sin uso tras los que se cierra la sesión de la interfaz web (30). Cada acción del usuario la renueva; la actualización automática no |
+| `WEB_ACTUALIZACION_SEGUNDOS` | Cada cuántos segundos se actualizan solas las pantallas que lo hacen (15). No acepta menos de 15 |
+| `SESION_WEB_COOKIE_SEGURA` | `true` (por defecto): la cookie de la sesión web solo viaja por https (o a `localhost`). `false` solo para servir la web por http fuera de `localhost` en desarrollo |
 | `DIRECTORIO_FACTURAS` | Carpeta que procesa `/carpeta/procesar` si no se indica otra. En `.env.example`, `./entrada`: una carpeta local fuera de git (solo se versiona `entrada/.gitkeep`). `facturas/` guarda solo los ejemplos de las pruebas |
 | `DIRECTORIO_ENTRADA` | Directorio que vigila la recepción automática (RF01). `/carpeta/procesar` solo acepta carpetas dentro de él (por defecto, `DIRECTORIO_FACTURAS`); una ruta fuera, incluso con `..`, responde **403** |
 | `DIRECTORIO_RECIBIDOS`, `DIRECTORIO_NO_RECIBIDOS` | Adónde mueve la recepción automática los archivos procesados y los que fallan (por defecto, `recibidos/` y `no_recibidos/` dentro de `DIRECTORIO_ENTRADA`) |
@@ -335,7 +340,7 @@ En http://127.0.0.1:8000/docs el botón **Authorize** pide usuario y contraseña
 Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
 
 ### Permisos por rol
-Están definidos en un solo lugar: [src/agente/interfaces/api/permisos.py](src/agente/interfaces/api/permisos.py).
+Qué puede hacer cada rol está en un solo lugar, compartido por la API y la interfaz web: [src/agente/application/permisos.py](src/agente/application/permisos.py). Qué permiso exige cada ruta: [src/agente/interfaces/api/permisos.py](src/agente/interfaces/api/permisos.py) y, para las pantallas, [src/agente/interfaces/web/permisos.py](src/agente/interfaces/web/permisos.py).
 
 | Acción | CONTADOR | AUXILIAR | ADMIN |
 |---|:---:|:---:|:---:|
@@ -351,6 +356,37 @@ Están definidos en un solo lugar: [src/agente/interfaces/api/permisos.py](src/a
 | Notificaciones: ver, contar y marcar como leídas **las propias** (`/notificaciones...`) | ✓ | ✓ | ✓ |
 | Atender a mano **las propias** que no se resuelven solas (`POST /notificaciones/{id}/atender`) | ✓ | ✓ | ✓ |
 
+## Interfaz web
+La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con el comando de siempre (`uv run uvicorn agente.api.main:app --reload`); `/` lleva allí. Se entra con el mismo usuario y contraseña de la API y cada rol ve sus pantallas. Usa los mismos casos de uso que la API, con las mismas reglas y los mismos permisos; las pantallas solo presentan.
+
+| Pantalla | CONTADOR | AUXILIAR | ADMIN |
+|---|:---:|:---:|:---:|
+| **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola | ✓ | | |
+| **Revisión** (el detalle de una transacción): el motivo arriba, la **factura legible** (número, fecha, emisor, adquirente con NIT, líneas con descuento y tarifa, impuestos, retenciones y total, con el enlace para descargar el archivo original; nunca el XML crudo), la clasificación de cada línea con su evidencia (regla, cuentas del PUC consultadas, justificación del modelo), el asiento, la trazabilidad y las acciones: **aprobar**, **corregir** sobre el asiento propuesto ya cargado o **rechazar** con motivo | ✓ (con acciones) | ✓ (solo lectura) | |
+| **Jornada**: lo que lleva la jornada en curso y la última terminada, y consolidar el parcial o el cierre; se actualiza sola | ✓ | ✓ | |
+| **Cargar facturas**: varias a la vez, con el resultado de cada archivo (mismo flujo que `POST /facturas/clasificar`) | | ✓ | |
+| **Transacciones del día** y la **cola del modelo de lenguaje**; se actualiza sola | ✓ | ✓ | |
+| **Reportes**: totales por cuenta y subcuenta, historial, autorizar y exportar, anular y descargar el XML | ✓ | ✓ (consultar y descargar) | |
+| **Auditoría** (RF08): por rango de fechas, jornada, estado, cuenta PUC y NIT del adquirente | ✓ | ✓ | |
+| **Reglas y cuentas** (RF09): crear, editar, activar y desactivar reglas con las **advertencias de conflicto antes de guardar**; crear cuentas | ✓ | ✓ (consultar) | |
+| **Horario** de la jornada y su historial | ✓ | | |
+| **Usuarios** | | | ✓ |
+| **Notificaciones** (las técnicas, para el ADMIN) y el contador de no leídas del encabezado, que se actualiza solo | ✓ | ✓ | ✓ |
+
+**Resolver una alerta en tres pasos** (manual, 2.3.7): 1) abrir *Alertas*; 2) elegir la transacción: el motivo y la evidencia se ven sin más exploración; 3) aprobar, o corregir y guardar. Lo verifica `test_aprobar_una_alerta_en_tres_pasos`.
+
+**Corregir el asiento**: mientras el contador edita las partidas, la pantalla muestra la suma de débitos y de créditos y avisa si no cuadran; el botón de guardar se habilita solo si cuadran. El servidor valida igual que la API (partida doble, cuentas del catálogo, motivo de al menos 10 caracteres). Los valores se escriben en pesos colombianos: `1.190.000` o `1.190.000,50` (la coma es decimal; sin coma, un punto seguido de tres dígitos separa miles). La misma regla está en `formato.py` y en `estatico/pesos.js`; `tests/unit/test_web_pesos_js.py` comprueba con Node.js que coinciden (sin Node, se omite).
+
+**Formato**: valores en pesos con separador de miles (`$ 1.190.000`), fechas y horas en hora de Colombia (`29/11/2026 14:05`) y todo el texto en español, incluidos los estados (`En alerta`, no `EN_ALERTA`) y los mensajes de error.
+
+**Sesión y seguridad**:
+- El token JWT de la API va en una cookie `HttpOnly`, `SameSite=Lax`, `Secure` (ver `SESION_WEB_COOKIE_SEGURA`) y solo para `/web`, con audiencia `web`: no sirve como token de la API, ni el de la API como sesión web.
+- La sesión se cierra tras `SESION_WEB_INACTIVIDAD_MIN` minutos sin uso. Cada acción del usuario la renueva si sigue activo en la base (desactivarlo la corta); la actualización automática no la renueva. Mientras el usuario escribe en un formulario, la página la renueva. Si aun así vence, lo escrito en los formularios largos (corrección, rechazo, reglas, anulación) se guarda en la pestaña y se recupera al volver a entrar, en la misma pantalla.
+- Todo `POST` exige el token CSRF de la sesión (cabecera `X-CSRF-Token`, que htmx envía siempre, o el campo `csrf` del formulario); sin él → **403** y no se hace nada.
+- Sin sesión, toda pantalla lleva al inicio de sesión (el equivalente del 401) y, después de entrar, de vuelta a la pantalla pedida; un rol sin permiso recibe **403**.
+- Política de contenido estricta (solo recursos propios, sin scripts en línea ni `eval`), `X-Frame-Options: DENY` y `Cache-Control: no-store` en las pantallas. htmx 2.0.4 se sirve desde `estatico/` (sin CDN).
+- La actualización automática se hace cada `WEB_ACTUALIZACION_SEGUNDOS` (15) y solo con la pestaña visible.
+
 ## API
 Documentación interactiva en http://127.0.0.1:8000/docs.
 
@@ -360,7 +396,7 @@ Documentación interactiva en http://127.0.0.1:8000/docs.
 | `POST /auth/token` | Inicio de sesión (OAuth2 con contraseña): devuelve el token JWT |
 | `POST /facturas/clasificar?usar_nlp=true&guardar=true` | Clasifica un `.xml` o `.pdf`. Con `guardar=true` lo registra con el **documento original** (canal `api`) y devuelve su `id`. Número, **CUFE** o archivo (**SHA-256**) repetido → **409**; más grande que `TAMANO_MAXIMO_DOCUMENTO_MB` → **413**; cuenta no sembrada → **409**; base caída → **503**. Una factura sin número recibe `SIN-NUMERO-xxxxxxxx` y queda `EN_ALERTA` |
 | `POST /carpeta/procesar` | Clasifica los archivos de una carpeta dentro de `DIRECTORIO_ENTRADA` (no guarda). Con `recursivo=true` omite `recibidos/` y `no_recibidos/` |
-| `GET /transacciones?estado=EN_ALERTA` | Lista transacciones, con filtro opcional por estado |
+| `GET /transacciones?estado=EN_ALERTA` | Lista transacciones. Filtros opcionales y acumulativos (RF08): `estado`, `desde` y `hasta` (fecha de la factura, inclusive), `fecha_jornada`, `cuenta` (código PUC o su comienzo, en alguna partida del asiento) y `adquirente` (NIT o una parte). Rango al revés o cuenta que no es un código PUC → **422** |
 | `GET /transacciones/{id}` | Transacción con sus partidas, CUFE, detalle por línea y, si fue corregida, `asiento_propuesto` y `corregido_en` |
 | `GET /transacciones/{id}/eventos` | Trazabilidad: quién hizo qué, cuándo y por qué |
 | `GET /transacciones/{id}/documento` | El archivo original tal como se recibió; su SHA-256 va en la cabecera `X-Contenido-SHA256` |
@@ -556,5 +592,5 @@ uv run pytest -m integracion     # integración contra PostgreSQL real (DATABASE
 ## Integración continua
 Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
 
-## Demo web
-`uv run python scripts/empaquetar_demo.py` regenera `docs/agente_demo.zip`, que `docs/index.html` ejecuta en el navegador con Pyodide (solo el motor de reglas, sin API). El modo "URL de la API" de la demo ya no funciona tal cual: la API exige token y su origen tendría que estar en `CORS_ORIGENES`.
+## Demo de Pyodide (retirada)
+La demo que corría solo el motor de reglas en el navegador (`docs/index.html`, `docs/agente_demo.zip`, `docs/ejemplo.xml` y `scripts/empaquetar_demo.py`) se retiró en la Fase 7B: no representaba al sistema y su modo con la API ya no funcionaba. La reemplaza la *Interfaz web*. Sigue en el historial de git.
