@@ -467,7 +467,7 @@ table.totales tfoot td:first-child { color: var(--texto); }
 }
 .cifras strong { font-size: 1.45rem; font-weight: 700; color: var(--marca-700); font-variant-numeric: tabular-nums; line-height: 1.1; }
 p.actualizado { margin: 0 0 20px; font-size: 12.5px; }
-td a.factura { font-weight: 600; text-decoration: none; }
+td a.factura { font-weight: 600; text-decoration: none; white-space: nowrap; }
 td a.factura:hover { text-decoration: underline; }
 
 /* Jornada */
@@ -497,7 +497,8 @@ details.historial .tabla { margin: 0; }
 
 /* Notificaciones */
 .filtros { margin: 0 0 14px; padding: 10px 14px; background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-tarjeta); align-items: center; }
-.filtros label { font-weight: 500; }
+.filtros label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.filtros label input, .filtros label select { width: auto; }
 table.bandeja td { vertical-align: top; }
 table.bandeja td.fecha { white-space: nowrap; color: var(--texto-2); }
 table.bandeja .clase { display: block; margin-top: 4px; }
@@ -525,6 +526,24 @@ td.accion { text-align: right; width: 1%; white-space: nowrap; }
 .busqueda .formulario { margin: 0; }
 .busqueda .acciones { margin: 0; align-self: flex-end; }
 .busqueda .acciones a { font-weight: 600; }
+
+/* Configuración: reglas, cuentas y horario */
+p.volver { margin: -6px 0 10px; font-size: 13px; }
+p.volver a { text-decoration: none; font-weight: 600; }
+p.volver a:hover { text-decoration: underline; }
+.una-columna { max-width: 760px; }
+td.palabras { color: var(--texto-2); max-width: 340px; }
+.formulario.en-linea label.crece { flex: 1 1 260px; }
+.formulario.en-linea label.crece input { width: 100%; }
+p.nota { margin: 12px 0 0; font-size: 12.5px; }
+.horario-vigente .horas { font-size: 15px; }
+.horario-vigente .horas strong {
+  display: inline-block; padding: 2px 10px; border-radius: var(--radio-campo);
+  background: var(--marca-100); color: var(--marca-700); font-size: 1.15rem; font-variant-numeric: tabular-nums;
+}
+.horario-vigente .formulario { margin: 16px 0 0; }
+.horario-vigente .formulario .formulario { margin: 0; }
+#formulario-regla .formulario { margin: 0; }
 
 /* Alertas */
 table.alertas td { vertical-align: middle; }

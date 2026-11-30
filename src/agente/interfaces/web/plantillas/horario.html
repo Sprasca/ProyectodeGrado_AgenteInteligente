@@ -1,36 +1,43 @@
 {% extends "base.html" %}
 {% block titulo %}Horario de la jornada{% endblock %}
 {% block contenido %}
-<h1>Horario de la jornada</h1>
-<section class="tarjeta">
-  <p>Horario vigente: de <strong>{{ vigente.hora_apertura|hora }}</strong> a <strong>{{ vigente.hora_cierre|hora }}</strong> (hora de Colombia).</p>
-  <p class="tenue">Lo que se recibe desde la hora de cierre pertenece a la jornada del día siguiente. El cierre programado consolida la jornada a esa hora.</p>
-  {% if puede(Permiso.CONFIGURAR_JORNADA) %}
-  <form method="post" action="/web/horario" hx-post="/web/horario" class="formulario en-linea"
-        hx-confirm="¿Cambiar el horario de la jornada? Las transacciones ya recibidas conservan su jornada.">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Apertura <input type="time" name="hora_apertura" value="{{ vigente.hora_apertura|hora }}" required></label>
-    <label>Cierre <input type="time" name="hora_cierre" value="{{ vigente.hora_cierre|hora }}" required></label>
-    <button type="submit">Cambiar el horario</button>
-  </form>
-  {% endif %}
-</section>
-<section class="tarjeta">
-  <h2>Historial</h2>
-  <div class="tabla">
-    <table>
-      <thead><tr><th>Desde</th><th>Apertura</th><th>Cierre</th><th>Quién lo fijó</th></tr></thead>
-      <tbody>
-        {% for h in historial %}
-        <tr>
-          <td>{{ h.actualizado_en|fecha_hora or "Valor inicial" }}</td>
-          <td>{{ h.hora_apertura|hora }}</td>
-          <td>{{ h.hora_cierre|hora }}</td>
-          <td>{% if h.actualizado_por is not none %}{{ nombres.get(h.actualizado_por, "Usuario n.º " ~ h.actualizado_por) }}{% else %}<span class="tenue">Instalación</span>{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+{{ ui.encabezado("Horario de la jornada") }}
+<div class="dos-columnas">
+  <div class="columna">
+    {% call ui.tarjeta(clase="horario-vigente") %}
+      <p class="horas">Horario vigente: de <strong>{{ vigente.hora_apertura|hora }}</strong> a <strong>{{ vigente.hora_cierre|hora }}</strong> (hora de Colombia).</p>
+      <p class="tenue">Lo que se recibe desde la hora de cierre pertenece a la jornada del día siguiente. El cierre programado consolida la jornada a esa hora.</p>
+      {% if puede(Permiso.CONFIGURAR_JORNADA) %}
+      <form method="post" action="/web/horario" hx-post="/web/horario" class="formulario"
+            hx-confirm="¿Cambiar el horario de la jornada? Las transacciones ya recibidas conservan su jornada.">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="formulario en-linea">
+          <label>Apertura <input type="time" name="hora_apertura" value="{{ vigente.hora_apertura|hora }}" required></label>
+          <label>Cierre <input type="time" name="hora_cierre" value="{{ vigente.hora_cierre|hora }}" required></label>
+        </div>
+        {% call ui.pie() %}<button type="submit">Cambiar el horario</button>{% endcall %}
+      </form>
+      {% endif %}
+    {% endcall %}
   </div>
-</section>
+  <div class="columna">
+    {% call ui.tarjeta("Historial") %}
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Desde</th><th>Apertura</th><th>Cierre</th><th>Quién lo fijó</th></tr></thead>
+        <tbody>
+          {% for h in historial %}
+          <tr>
+            <td>{{ h.actualizado_en|fecha_hora or "Valor inicial" }}</td>
+            <td class="num">{{ h.hora_apertura|hora }}</td>
+            <td class="num">{{ h.hora_cierre|hora }}</td>
+            <td>{% if h.actualizado_por is not none %}{{ nombres.get(h.actualizado_por, "Usuario n.º " ~ h.actualizado_por) }}{% else %}<span class="tenue">Instalación</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endcall %}
+  </div>
+</div>
 {% endblock %}

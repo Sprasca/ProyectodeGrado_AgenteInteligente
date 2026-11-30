@@ -16,6 +16,9 @@
   "/usuarios": "Configuración",
 } %}
 
+{# Pantallas sin entrada propia en el menú: se muestran bajo la entrada de la que dependen. #}
+{% set PANTALLA_DEL_MENU = {"/cuentas": "/reglas"} %}
+
 {# Título de la pantalla, con descripción opcional; lo que va en {% call %} son sus acciones (a la derecha). #}
 {% macro encabezado(titulo, subtitulo=none) %}
 <header class="encabezado">

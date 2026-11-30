@@ -16,8 +16,9 @@
 <body{% if usuario %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}' data-csrf="{{ csrf }}" data-renovar-ms="{{ renovar_ms }}"{% endif %}>
 {% if usuario %}
 {# La entrada del menú de esta pantalla (para la ruta de navegación). #}
-{% set ns = namespace(actual=none, grupo=none) %}
-{% for entrada in menu %}{% if ruta_actual.startswith('/web' ~ entrada.ruta) %}{% set ns.actual = entrada %}{% endif %}{% endfor %}
+{% set ns = namespace(actual=none, grupo=none, ruta=ruta_actual) %}
+{% for propia, del_menu in ui.PANTALLA_DEL_MENU.items() %}{% if ruta_actual.startswith('/web' ~ propia) %}{% set ns.ruta = '/web' ~ del_menu %}{% endif %}{% endfor %}
+{% for entrada in menu %}{% if ns.ruta.startswith('/web' ~ entrada.ruta) %}{% set ns.actual = entrada %}{% endif %}{% endfor %}
 <div class="app">
   <aside class="lateral">
     <a class="marca" href="/web/">Agente PUC</a>
@@ -30,7 +31,7 @@
       {% set ns.grupo = seccion %}
       {% endif %}
       <div class="menu-entrada{% if not seccion %} al-pie{% endif %}">
-        <a href="/web{{ entrada.ruta }}"{% if ruta_actual.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
+        <a href="/web{{ entrada.ruta }}"{% if ns.ruta.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
         {% if entrada.ruta == "/bandeja" and puede(Permiso.LEER_NOTIFICACIONES) %}
         {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
         <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'

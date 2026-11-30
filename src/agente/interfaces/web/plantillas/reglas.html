@@ -1,32 +1,31 @@
 {% extends "base.html" %}
 {% block titulo %}Reglas de clasificación{% endblock %}
 {% block contenido %}
-<h1>Reglas de clasificación</h1>
-<p class="tenue">Cada regla asocia palabras de la descripción de una línea de la factura con una cuenta de ingreso. <a href="/web/cuentas">Ver las cuentas del catálogo</a>.</p>
-<div class="acciones">
-  <form method="get" action="/web/reglas" class="formulario en-linea">
-    <label>Mostrar
-      <select name="activa">
-        <option value=""{% if not activa %} selected{% endif %}>Todas</option>
-        <option value="true"{% if activa == "true" %} selected{% endif %}>Solo activas</option>
-        <option value="false"{% if activa == "false" %} selected{% endif %}>Solo inactivas</option>
-      </select>
-    </label>
-    <button type="submit" class="secundario">Filtrar</button>
-  </form>
-  {% if puede(Permiso.ADMINISTRAR_CATALOGO) %}<a class="boton" href="/web/reglas/nueva">Nueva regla</a>{% endif %}
-</div>
+{% set subtitulo %}Cada regla asocia palabras de la descripción de una línea de la factura con una cuenta de ingreso. <a href="/web/cuentas">Ver las cuentas del catálogo</a>.{% endset %}
+{% call ui.encabezado("Reglas de clasificación", subtitulo) %}
+{% if puede(Permiso.ADMINISTRAR_CATALOGO) %}<a class="boton" href="/web/reglas/nueva">Nueva regla</a>{% endif %}
+{% endcall %}
+<form method="get" action="/web/reglas" class="formulario en-linea filtros">
+  <label>Mostrar
+    <select name="activa">
+      <option value=""{% if not activa %} selected{% endif %}>Todas</option>
+      <option value="true"{% if activa == "true" %} selected{% endif %}>Solo activas</option>
+      <option value="false"{% if activa == "false" %} selected{% endif %}>Solo inactivas</option>
+    </select>
+  </label>
+  <button type="submit" class="secundario">Filtrar</button>
+</form>
 <div class="tabla">
   <table>
     <thead><tr><th>Código</th><th>Cuenta de ingreso</th><th>Palabras clave</th><th>Descripción</th><th>Estado</th></tr></thead>
     <tbody>
       {% for r in reglas %}
       <tr>
-        <td><a href="/web/reglas/{{ r.codigo }}">{{ r.codigo }}</a></td>
-        <td>{{ r.cuenta_ingreso }} <span class="tenue">{{ cuentas.get(r.cuenta_ingreso, "") }}</span></td>
-        <td>{{ r.palabras_clave|join(", ") }}</td>
+        <td><a class="factura" href="/web/reglas/{{ r.codigo }}">{{ r.codigo }}</a></td>
+        <td><span class="cuenta">{{ r.cuenta_ingreso }}</span> <span class="tenue">{{ cuentas.get(r.cuenta_ingreso, "") }}</span></td>
+        <td class="palabras">{{ r.palabras_clave|join(", ") }}</td>
         <td>{{ r.descripcion }}</td>
-        <td>{% if r.activa %}Activa{% else %}<span class="etiqueta ANULADO">Inactiva</span>{% endif %}</td>
+        <td>{% if r.activa %}<span class="etiqueta ACTIVO">Activa</span>{% else %}<span class="etiqueta ANULADO">Inactiva</span>{% endif %}</td>
       </tr>
       {% else %}
       <tr><td colspan="5" class="vacio">No hay reglas con ese filtro.</td></tr>
