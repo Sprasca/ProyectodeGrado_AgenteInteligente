@@ -46,6 +46,7 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     # Revisión: solo el contador resuelve alertas (el auxiliar es de solo lectura, manual 2.3.1).
     ("GET", "/alertas"): {C},
     ("GET", "/alertas/tabla"): {C},
+    ("GET", "/alertas/cantidad"): {C},
     ("POST", "/transacciones/{id_transaccion}/aprobar"): {C},
     ("POST", "/transacciones/{id_transaccion}/corregir"): {C},
     ("POST", "/transacciones/{id_transaccion}/rechazar"): {C},

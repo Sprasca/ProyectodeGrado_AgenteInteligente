@@ -169,3 +169,57 @@ def test_el_auxiliar_no_resuelve(entorno_web, catalogo):
     r = entorno_web.cliente.post(f"/web/transacciones/{id_}/aprobar", headers=htmx(cabeceras))
     assert r.status_code == 403
     assert entorno_web.transacciones.obtener(id_).estado is EstadoTransaccion.EN_ALERTA
+
+
+# --- contador de alertas de la barra lateral -------------------------------------------------------------------
+
+
+def _cantidad(cliente) -> str:
+    r = cliente.get("/web/alertas/cantidad", headers=htmx(**{"X-Sondeo": "1"}))
+    assert r.status_code == 200 and "set-cookie" not in r.headers  # el sondeo no renueva la sesión
+    return re.search(r">(\d+)</span>", r.text).group(1)
+
+
+def test_contar_alertas_solo_cuenta_las_en_alerta(entorno_web, catalogo):
+    from agente.application.transacciones import contar_alertas
+
+    assert contar_alertas(entorno_web.transacciones) == 0
+    entorno_web.transacciones.guardar(resultado_alerta_con_asiento(catalogo, "FV-CA1"))
+    entorno_web.transacciones.guardar(resultado_alerta_sin_asiento(catalogo, "FV-CA2"))
+    entorno_web.transacciones.guardar(resultado_aprobado(catalogo, "FV-CA3"))
+    assert contar_alertas(entorno_web.transacciones) == 2
+
+
+def test_el_contador_ve_cuantas_alertas_hay_y_se_actualiza_solo(entorno_web, catalogo):
+    id_ = entorno_web.transacciones.guardar(resultado_alerta_con_asiento(catalogo, "FV-CA4"))
+    entorno_web.transacciones.guardar(resultado_alerta_con_asiento(catalogo, "FV-CA5"))
+    entorno_web.transacciones.guardar(resultado_aprobado(catalogo, "FV-CA6"))
+    cabeceras = sesion_web(entorno_web.cliente, C)
+    pagina = entorno_web.cliente.get("/web/").text
+    menu = pagina[pagina.index('<nav aria-label="Menú principal">') : pagina.index("</nav>")]
+    assert 'id="contador-alertas"' in menu and 'hx-get="/web/alertas/cantidad"' in menu and "every 15s" in menu
+    assert _cantidad(entorno_web.cliente) == "2"
+    r = entorno_web.cliente.post(f"/web/transacciones/{id_}/aprobar", headers=htmx(cabeceras))
+    entorno_web.cliente.get(r.headers["HX-Redirect"])  # htmx va a la bandeja de alertas (y muestra el aviso)
+    assert _cantidad(entorno_web.cliente) == "1"
+
+
+def test_sin_alertas_el_contador_queda_en_cero(entorno_web):
+    sesion_web(entorno_web.cliente, C)
+    r = entorno_web.cliente.get("/web/alertas/cantidad", headers=htmx(**{"X-Sondeo": "1"}))
+    assert 'class="contador cero"' in r.text and _cantidad(entorno_web.cliente) == "0"
+
+
+@pytest.mark.parametrize("rol", [A, Rol.ADMIN])
+def test_el_auxiliar_y_el_admin_no_ven_el_contador_de_alertas(entorno_web, catalogo, rol):
+    entorno_web.transacciones.guardar(resultado_alerta_con_asiento(catalogo, "FV-CA7"))
+    sesion_web(entorno_web.cliente, rol)
+    pagina = entorno_web.cliente.get("/web/").text
+    assert "contador-alertas" not in pagina and "/web/alertas/cantidad" not in pagina
+    r = entorno_web.cliente.get("/web/alertas/cantidad", headers=htmx(**{"X-Sondeo": "1"}))
+    assert r.status_code == 403
+
+
+def test_el_contador_de_alertas_sin_sesion_pide_entrar(entorno_web):
+    r = entorno_web.cliente.get("/web/alertas/cantidad", headers=htmx(**{"X-Sondeo": "1"}))
+    assert r.status_code == 401 and r.headers["HX-Redirect"].startswith("/web/entrar")

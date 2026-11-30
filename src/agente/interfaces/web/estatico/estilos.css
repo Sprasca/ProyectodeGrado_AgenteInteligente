@@ -116,6 +116,7 @@ ul { padding-left: 20px; }
 }
 .contador:hover { color: var(--marca-900); filter: brightness(1.06); }
 .contador.cero { background: rgba(255, 255, 255, 0.12); color: var(--lateral-texto); }
+span.contador { pointer-events: none; } /* sobre la entrada del menú: el clic va a la entrada */
 
 /* Área principal: barra superior con la ruta de navegación y el usuario */
 .principal { display: flex; flex-direction: column; min-width: 0; }

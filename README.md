@@ -364,7 +364,7 @@ La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con
 
 | Pantalla | CONTADOR | AUXILIAR | ADMIN |
 |---|:---:|:---:|:---:|
-| **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola | ✓ | | |
+| **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola. En la barra lateral, junto a *Alertas*, cuántas hay (`GET /web/alertas/cantidad`, solo el contador; se actualiza cada `WEB_ACTUALIZACION_SEGUNDOS` sin renovar la sesión) | ✓ | | |
 | **Revisión** (el detalle de una transacción): el motivo arriba, la **factura legible** (número, fecha, emisor, adquirente con NIT, líneas con descuento y tarifa, impuestos, retenciones y total, con el enlace para descargar el archivo original; nunca el XML crudo), la clasificación de cada línea con su evidencia (regla, cuentas del PUC consultadas, justificación del modelo), el asiento, la trazabilidad y las acciones: **aprobar**, **corregir** sobre el asiento propuesto ya cargado o **rechazar** con motivo | ✓ (con acciones) | ✓ (solo lectura) | |
 | **Jornada**: lo que lleva la jornada en curso y la última terminada, y consolidar el parcial o el cierre; se actualiza sola | ✓ | ✓ | |
 | **Cargar facturas**: varias a la vez, con el resultado de cada archivo (mismo flujo que `POST /facturas/clasificar`), y **la carpeta que vigila la recepción automática**: un explorador de las carpetas dentro de `RAIZ_CARPETAS_VIGILADAS` para elegirla, con su historial | | ✓ | |

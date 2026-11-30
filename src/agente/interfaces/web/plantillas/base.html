@@ -32,6 +32,11 @@
       {% endif %}
       <div class="menu-entrada{% if not seccion %} al-pie{% endif %}">
         <a href="/web{{ entrada.ruta }}"{% if ns.ruta.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
+        {% if entrada.ruta == "/alertas" and puede(Permiso.RESOLVER_TRANSACCIONES) %}
+        {# Cuántas esperan la revisión del contador; se actualiza sola y en cuanto se resuelve una. #}
+        <span id="contador-alertas" data-sondeo hx-get="/web/alertas/cantidad" hx-headers='{"X-Sondeo": "1"}'
+              hx-trigger="load, every {{ intervalo }}s, refrescar"></span>
+        {% endif %}
         {% if entrada.ruta == "/bandeja" and puede(Permiso.LEER_NOTIFICACIONES) %}
         {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
         <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'

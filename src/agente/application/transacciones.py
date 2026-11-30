@@ -25,6 +25,11 @@ def listar_transacciones(
     return repositorio.listar(estado)
 
 
+def contar_alertas(repositorio: RepositorioTransacciones) -> int:
+    """Cuántas transacciones esperan la revisión del contador (en alerta). Solo lee."""
+    return len(repositorio.listar(EstadoTransaccion.EN_ALERTA))
+
+
 def buscar_transacciones(
     repositorio: RepositorioTransacciones, criterios: CriteriosBusqueda, limite: int | None = None
 ) -> list[TransaccionRegistrada]:
