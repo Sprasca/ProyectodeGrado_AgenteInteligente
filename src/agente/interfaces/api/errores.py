@@ -28,6 +28,34 @@ from ...domain.errors import (
     UsuarioNoEncontradoError,
 )
 
+# Código HTTP de cada error del dominio y de los puertos. La interfaz web usa la misma tabla (web/errores.py).
+CODIGO_POR_ERROR: dict[type[Exception], int] = {
+    RepositorioNoDisponibleError: 503,
+    CuentaNoSembradaError: 409,
+    TransaccionNoEncontradaError: 404,
+    FacturaDuplicadaError: 409,
+    TransicionInvalidaError: 409,
+    AsientoInvalidoError: 422,
+    CuentaNoExisteError: 422,
+    CuentaDuplicadaError: 409,
+    ReglaNoEncontradaError: 404,
+    UsuarioDuplicadoError: 409,
+    UsuarioNoEncontradoError: 404,
+    UltimoAdministradorError: 409,
+    RutaNoPermitidaError: 403,
+    ReporteNoEncontradoError: 404,
+    NotificacionNoEncontradaError: 404,
+    SinTransaccionesError: 409,
+    # Errores de integridad del sistema (RF06 3.a, RF07 anomalía 4): no los resuelve el usuario.
+    ConsolidacionInconsistenteError: 500,
+    ExportacionFallidaError: 500,
+    # Con cuerpo propio (ver registrar_manejadores).
+    ConsolidacionBloqueadaError: 409,
+    DatosInvalidosError: 422,
+    ConflictoReglaError: 409,
+}
+_CON_CUERPO_PROPIO = (ConsolidacionBloqueadaError, DatosInvalidosError, ConflictoReglaError)
+
 
 def _manejador(codigo: int):
     def manejar(_: Request, exc: Exception) -> JSONResponse:
@@ -37,31 +65,15 @@ def _manejador(codigo: int):
 
 
 def registrar_manejadores(app: FastAPI) -> None:
-    app.add_exception_handler(RepositorioNoDisponibleError, _manejador(503))
-    app.add_exception_handler(CuentaNoSembradaError, _manejador(409))
-    app.add_exception_handler(TransaccionNoEncontradaError, _manejador(404))
-    app.add_exception_handler(FacturaDuplicadaError, _manejador(409))
-    app.add_exception_handler(TransicionInvalidaError, _manejador(409))
-    app.add_exception_handler(AsientoInvalidoError, _manejador(422))
-    app.add_exception_handler(CuentaNoExisteError, _manejador(422))
-    app.add_exception_handler(CuentaDuplicadaError, _manejador(409))
-    app.add_exception_handler(ReglaNoEncontradaError, _manejador(404))
-    app.add_exception_handler(UsuarioDuplicadoError, _manejador(409))
-    app.add_exception_handler(UsuarioNoEncontradoError, _manejador(404))
-    app.add_exception_handler(UltimoAdministradorError, _manejador(409))
-    app.add_exception_handler(RutaNoPermitidaError, _manejador(403))
-    app.add_exception_handler(ReporteNoEncontradoError, _manejador(404))
-    app.add_exception_handler(NotificacionNoEncontradaError, _manejador(404))
-    app.add_exception_handler(SinTransaccionesError, _manejador(409))
-    # Errores de integridad del sistema (RF06 3.a, RF07 anomalía 4): no los resuelve el usuario.
-    app.add_exception_handler(ConsolidacionInconsistenteError, _manejador(500))
-    app.add_exception_handler(ExportacionFallidaError, _manejador(500))
+    for error, codigo in CODIGO_POR_ERROR.items():
+        if error not in _CON_CUERPO_PROPIO:
+            app.add_exception_handler(error, _manejador(codigo))
 
     @app.exception_handler(ConsolidacionBloqueadaError)
     def _consolidacion_bloqueada(_: Request, exc: ConsolidacionBloqueadaError) -> JSONResponse:
         """RF06 1.a: informa el número de transacciones EN_ALERTA pendientes y de facturas en la cola del LLM."""
         contenido = {"detail": str(exc), "pendientes": exc.pendientes, "en_clasificacion": exc.en_clasificacion}
-        return JSONResponse(status_code=409, content=contenido)
+        return JSONResponse(status_code=CODIGO_POR_ERROR[ConsolidacionBloqueadaError], content=contenido)
 
     @app.exception_handler(DatosInvalidosError)
     def _datos_invalidos(_: Request, exc: DatosInvalidosError) -> JSONResponse:

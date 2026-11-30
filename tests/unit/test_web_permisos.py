@@ -1,0 +1,56 @@
+"""Matriz de permisos de la interfaz web: rol × pantalla o acción (403 para el rol sin permiso).
+
+ESPERADO se escribe a partir de la especificación (los mismos permisos de la API para cada rol), no se deriva de
+agente.interfaces.web.permisos: si alguien cambia un permiso en el código sin cambiar esta tabla, la prueba falla.
+Sin sesión, toda pantalla lleva al inicio de sesión (el equivalente del 401 de la API).
+"""
+
+import pytest
+from autenticacion_pruebas import ruta_concreta
+from fastapi.routing import APIRoute
+from web_pruebas import htmx, sesion_web
+
+from agente.domain.enums import Rol
+from agente.interfaces.web.app import web
+from agente.interfaces.web.permisos import PERMISO_POR_PANTALLA, RUTAS_PUBLICAS
+
+C, A, ADM = Rol.CONTADOR, Rol.AUXILIAR, Rol.ADMIN
+TODOS = {C, A, ADM}
+
+ESPERADO: dict[tuple[str, str], set[Rol]] = {
+    # Sesión: cualquier usuario con sesión.
+    ("GET", "/"): TODOS,
+    ("POST", "/salir"): TODOS,
+    ("POST", "/sesion/renovar"): TODOS,
+}
+
+
+def _peticion(cliente, metodo, ruta, rol=None):
+    cabeceras = htmx(sesion_web(cliente, rol)) if rol else htmx()
+    return cliente.request(metodo, "/web" + ruta_concreta(ruta), headers=cabeceras)
+
+
+def test_la_matriz_cubre_exactamente_las_rutas_de_la_web():
+    rutas = {(m, r.path) for r in web.routes if isinstance(r, APIRoute) for m in r.methods}
+    assert rutas - RUTAS_PUBLICAS == set(ESPERADO)
+    assert set(PERMISO_POR_PANTALLA) == set(ESPERADO)
+
+
+@pytest.mark.parametrize("rol", list(Rol))
+@pytest.mark.parametrize(("metodo", "ruta"), sorted(ESPERADO))
+def test_matriz_de_permisos_web(entorno_web, rol, metodo, ruta):
+    r = _peticion(entorno_web.cliente, metodo, ruta, rol)
+    if rol in ESPERADO[(metodo, ruta)]:
+        assert r.status_code not in (401, 403), f"{rol} debería poder {metodo} {ruta}: {r.status_code} {r.text}"
+    else:
+        assert r.status_code == 403, f"{rol} NO debería poder {metodo} {ruta}: {r.status_code}"
+        assert "no tiene permiso" in r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), sorted(ESPERADO))
+def test_sin_sesion_toda_pantalla_lleva_al_inicio_de_sesion(entorno_web, metodo, ruta):
+    r = _peticion(entorno_web.cliente, metodo, ruta)
+    assert r.status_code == 401 and r.headers["HX-Redirect"].startswith("/web/entrar")
+    if metodo == "GET":
+        sin_htmx = entorno_web.cliente.get("/web" + ruta_concreta(ruta))
+        assert sin_htmx.status_code == 303 and sin_htmx.headers["location"].startswith("/web/entrar")

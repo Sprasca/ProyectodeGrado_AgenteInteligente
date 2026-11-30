@@ -9,6 +9,9 @@ RAIZ = Path(__file__).resolve().parents[2]
 # el contador) o los CSV de data/puc (pruebas unitarias y demo sin base de datos).
 FUENTES_CATALOGO = ("bd", "csv")
 
+# La interfaz web no se actualiza sola más seguido que esto (segundos).
+MINIMO_ACTUALIZACION_WEB = 15
+
 
 def _segundos(valor: str, nombre: str) -> float:
     try:
@@ -79,6 +82,25 @@ class Settings:
         self.cors_origenes = [o.strip().rstrip("/") for o in obtener("CORS_ORIGENES", "").split(",") if o.strip()]
         if "*" in self.cors_origenes:
             raise ValueError("CORS_ORIGENES no acepta '*': liste los orígenes permitidos, separados por comas.")
+        # Interfaz web (/web): la sesión se cierra tras SESION_WEB_INACTIVIDAD_MIN minutos sin uso (cada acción del
+        # usuario la renueva; la actualización automática no). SESION_WEB_COOKIE_SEGURA=false solo para servir la web
+        # por http fuera de localhost (desarrollo): la cookie viaja entonces sin cifrar.
+        self.sesion_web_inactividad_min = _entero_positivo(
+            obtener("SESION_WEB_INACTIVIDAD_MIN", "30"), "SESION_WEB_INACTIVIDAD_MIN"
+        )
+        self.sesion_web_cookie_segura = _booleano(
+            obtener("SESION_WEB_COOKIE_SEGURA", "true"), "SESION_WEB_COOKIE_SEGURA"
+        )
+        # Cada cuántos segundos se actualizan solas las pantallas que lo hacen (contador de no leídas, transacciones
+        # del día, alertas, jornada). Nunca más seguido que cada 15 s.
+        self.web_actualizacion_segundos = _entero_positivo(
+            obtener("WEB_ACTUALIZACION_SEGUNDOS", "15"), "WEB_ACTUALIZACION_SEGUNDOS"
+        )
+        if self.web_actualizacion_segundos < MINIMO_ACTUALIZACION_WEB:
+            raise ValueError(
+                f"WEB_ACTUALIZACION_SEGUNDOS debe ser de al menos {MINIMO_ACTUALIZACION_WEB} segundos, "
+                f"no {self.web_actualizacion_segundos}."
+            )
         # /carpeta/procesar solo lee carpetas dentro de este directorio.
         self.directorio_entrada = Path(obtener("DIRECTORIO_ENTRADA", str(self.directorio_facturas)))
         # Tamaño máximo de un documento de factura (carga por la API y recepción automática).

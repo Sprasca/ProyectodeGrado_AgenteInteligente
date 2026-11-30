@@ -1,0 +1,66 @@
+"""Permisos de la interfaz web: ÚNICO lugar donde se decide qué permiso exige cada pantalla y cada acción.
+
+Los permisos de cada rol son los mismos de la API (agente.application.permisos). PERMISO_POR_PANTALLA usa las
+rutas relativas a /web. None: basta con haber iniciado sesión (inicio, salir, renovar la sesión). Una ruta que no
+esté aquí queda negada para todos (403). MENU es lo que ve cada rol en la barra de navegación.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from ...application.permisos import Permiso, tiene_permiso
+from ...domain.enums import Rol
+from .sesion import Sesion, SesionActual
+
+PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
+    # Sesión
+    ("GET", "/"): None,
+    ("POST", "/salir"): None,
+    ("POST", "/sesion/renovar"): None,
+}
+
+# Sin sesión: el formulario de entrada.
+RUTAS_PUBLICAS: frozenset[tuple[str, str]] = frozenset({("GET", "/entrar"), ("POST", "/entrar")})
+
+
+@dataclass(frozen=True)
+class EntradaMenu:
+    etiqueta: str
+    ruta: str  # relativa a /web
+    permiso: Permiso
+
+
+MENU: tuple[EntradaMenu, ...] = ()
+
+
+def menu_de(rol: Rol) -> list[EntradaMenu]:
+    return [e for e in MENU if tiene_permiso(rol, e.permiso)]
+
+
+def puede(rol: Rol, permiso: Permiso) -> bool:
+    return tiene_permiso(rol, permiso)
+
+
+class AccesoDenegado(Exception):  # noqa: N818  (se responde con la página 403)
+    def __init__(self, rol: Rol) -> None:
+        super().__init__(rol)
+        self.rol = rol
+
+
+def autorizar_web(request: Request, sesion: SesionActual) -> Sesion:
+    """Sin sesión → al inicio de sesión (en sesion_actual). Rol sin el permiso de la pantalla → 403."""
+    metodo = "GET" if request.method == "HEAD" else request.method
+    clave = (metodo, request.scope["route"].path)
+    if clave not in PERMISO_POR_PANTALLA:
+        raise AccesoDenegado(sesion.usuario.rol)
+    permiso = PERMISO_POR_PANTALLA[clave]
+    if permiso is not None and not tiene_permiso(sesion.usuario.rol, permiso):
+        raise AccesoDenegado(sesion.usuario.rol)
+    return sesion
+
+
+SesionAutorizada = Annotated[Sesion, Depends(autorizar_web)]

@@ -1,4 +1,4 @@
-"""Entorno de API para las pruebas unitarias: todos los repositorios en memoria y los tres usuarios de prueba."""
+"""Entorno de la API y de la interfaz web para las pruebas unitarias: repositorios en memoria y tres usuarios."""
 
 from types import SimpleNamespace
 
@@ -12,6 +12,7 @@ from repositorio_reportes_memoria import RepositorioReportesMemoria
 
 from agente.api.main import app
 from agente.application.clasificar_con_nlp import invalidar_catalogo
+from agente.interfaces.api.autenticacion import get_repositorio_usuarios
 from agente.interfaces.api.dependencias import (
     get_repositorio,
     get_repositorio_catalogo,
@@ -19,6 +20,7 @@ from agente.interfaces.api.dependencias import (
     get_repositorio_notificaciones,
     get_repositorio_reportes,
 )
+from agente.interfaces.web.app import web
 
 
 @pytest.fixture
@@ -43,3 +45,13 @@ def entorno_api(catalogo, usuarios_api):
         notificaciones=notificaciones,
     )
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def entorno_web(entorno_api):
+    """El mismo entorno, para la interfaz web (/web): sus dependencias se reemplazan en la subaplicación web."""
+    web.dependency_overrides.update(app.dependency_overrides)
+    web.dependency_overrides[get_repositorio_usuarios] = lambda: entorno_api.usuarios
+    entorno_api.cliente.follow_redirects = False
+    yield entorno_api
+    web.dependency_overrides.clear()

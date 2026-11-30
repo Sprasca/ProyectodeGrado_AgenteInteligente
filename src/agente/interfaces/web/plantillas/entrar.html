@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Iniciar sesión{% endblock %}
+{% block contenido %}
+<section class="tarjeta estrecha">
+  <h1>Iniciar sesión</h1>
+  {% if motivo %}<div class="aviso info"><p>{{ motivo }}</p></div>{% endif %}
+  {% if error %}<div class="aviso error"><p>{{ error }}</p></div>{% endif %}
+  <form method="post" action="/web/entrar" class="formulario">
+    <input type="hidden" name="csrf" value="{{ csrf_entrada }}">
+    <input type="hidden" name="siguiente" value="{{ siguiente }}">
+    <label>Usuario <input name="usuario" autocomplete="username" required autofocus></label>
+    <label>Contraseña <input name="contrasena" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Entrar</button>
+  </form>
+</section>
+{% endblock %}

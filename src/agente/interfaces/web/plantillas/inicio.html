@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<h1>Hola, {{ usuario.nombre_completo }}</h1>
+<p>Ingresó como {{ usuario.rol|etiqueta }}. Elija qué quiere hacer:</p>
+<ul class="accesos">
+  {% for entrada in menu %}
+  <li><a href="/web{{ entrada.ruta }}">{{ entrada.etiqueta }}</a></li>
+  {% else %}
+  <li>Su rol no tiene pantallas disponibles todavía.</li>
+  {% endfor %}
+</ul>
+{% endblock %}
