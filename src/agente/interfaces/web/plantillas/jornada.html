@@ -2,7 +2,7 @@
 {% block titulo %}Jornada{% endblock %}
 {% block contenido %}
 <h1>Jornada contable</h1>
-<p class="tenue">Horario: de {{ horario.hora_apertura|hora }} a {{ horario.hora_cierre|hora }} (hora de Colombia). Lo que se recibe desde la hora de cierre pertenece a la jornada del día siguiente.</p>
+<p class="tenue">Horario: de {{ horario.hora_apertura|hora }} a {{ horario.hora_cierre|hora }} (hora de Colombia). Lo que se recibe desde la hora de cierre pertenece a la jornada del día siguiente. <a href="/web/horario">Ver el horario</a>.</p>
 <div id="estado-jornada" data-sondeo hx-get="/web/jornada/estado" hx-headers='{"X-Sondeo": "1"}'
      hx-trigger="every {{ intervalo }}s, refrescar">
   {% include "jornada/_estado.html" %}

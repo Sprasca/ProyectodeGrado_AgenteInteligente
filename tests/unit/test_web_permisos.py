@@ -65,6 +65,9 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("POST", "/reglas/{codigo}/desactivar"): {C},
     ("GET", "/cuentas"): {C, A},
     ("POST", "/cuentas"): {C},
+    # Horario: lo consultan el contador y el auxiliar; solo el contador lo cambia.
+    ("GET", "/horario"): {C, A},
+    ("POST", "/horario"): {C},
 }
 
 
