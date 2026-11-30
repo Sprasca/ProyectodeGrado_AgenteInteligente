@@ -9,6 +9,7 @@ from .errors import AsientoInvalidoError, CuentaNoExisteError
 from .factura import MOTIVO_PDF, MOTIVO_SIN_NUMERO, Factura, LineaFactura
 from .puc import CatalogoPUC, ReglaIngreso, palabras
 from .resultado import ClasificacionLinea, DecisionLinea, ResultadoClasificacion
+from .texto import cifra
 
 UNO = Decimal("1")
 CERO = Decimal("0")
@@ -205,7 +206,7 @@ def clasificar(
         return en_alerta(confianza, tuple(reglas_aplicadas))
 
     if confianza < umbral_confianza:
-        motivos.append(f"Confianza {confianza} por debajo del umbral {umbral_confianza}.")
+        motivos.append(f"Confianza {cifra(confianza)} por debajo del umbral {cifra(umbral_confianza)}.")
 
     estado = (
         EstadoTransaccion.APROBADA_AUTOMATICA

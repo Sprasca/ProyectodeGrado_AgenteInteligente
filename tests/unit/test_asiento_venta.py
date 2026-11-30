@@ -32,7 +32,7 @@ def test_las_facturas_de_prueba_cuadran_con_lo_que_informan(nombre):
 def test_si_el_total_a_pagar_no_cuadra_va_a_alerta_con_la_diferencia_y_sin_asiento(catalogo):
     factura = replace(_factura("d_servicios_iva.xml"), total_a_pagar=Decimal("595001.00"))
     (motivo,) = verificar_cuadre(factura)
-    assert "total a pagar (PayableAmount) es 595001.00" in motivo and "diferencia 1.00" in motivo
+    assert "total a pagar (PayableAmount) es $ 595.001" in motivo and "(diferencia $ 1)" in motivo
     resultado = clasificar(factura, catalogo)
     assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
     assert motivo in resultado.motivos_alerta
@@ -42,7 +42,7 @@ def test_si_las_lineas_no_suman_el_subtotal_va_a_alerta():
     factura = _factura("d_servicios_iva.xml")
     factura = replace(factura, lineas=(replace(factura.lineas[0], valor_linea=Decimal("499999.00")),))
     motivos = verificar_cuadre(factura)
-    assert any("las líneas suman 499999.00" in m and "diferencia 1.00" in m for m in motivos)
+    assert any("las líneas suman $ 499.999" in m and "(diferencia $ 1)" in m for m in motivos)
 
 
 def test_si_el_impuesto_de_las_lineas_no_suma_el_de_la_factura_va_a_alerta():
@@ -50,7 +50,7 @@ def test_si_el_impuesto_de_las_lineas_no_suma_el_de_la_factura_va_a_alerta():
     primera = replace(factura.lineas[0], impuestos=(Impuesto("01", Decimal("18999"), Decimal("19")),))
     factura = replace(factura, lineas=(primera, *factura.lineas[1:]))
     (motivo,) = verificar_cuadre(factura)
-    assert "el tributo 01 suma 28999.00 en las líneas y 29000.00 en el total" in motivo
+    assert "el tributo 01 suma $ 28.999 en las líneas y $ 29.000 en el total" in motivo
 
 
 # --- asientos -------------------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ def test_el_descuento_al_pie_con_servicios_va_a_alerta_sin_asiento(catalogo):
     )
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
-    assert any("Descuento al pie de 5000.00 en una factura con servicios" in m for m in resultado.motivos_alerta)
+    assert any("Descuento al pie de $ 5.000 en una factura con servicios" in m for m in resultado.motivos_alerta)
 
 
 def test_un_descuento_condicionado_deja_la_factura_en_alerta_con_el_asiento_propuesto(catalogo):
@@ -159,7 +159,7 @@ def test_un_descuento_condicionado_deja_la_factura_en_alerta_con_el_asiento_prop
 def test_h_el_redondeo_sin_cuenta_va_a_alerta_sin_asiento(catalogo):
     resultado = clasificar(_factura("h_redondeo.xml"), catalogo)
     assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
-    assert any("Redondeo del total a pagar (PayableRoundingAmount) de 4.00" in m for m in resultado.motivos_alerta)
+    assert any("Redondeo del total a pagar (PayableRoundingAmount) de $ 4:" in m for m in resultado.motivos_alerta)
 
 
 @pytest.mark.parametrize(
@@ -171,9 +171,12 @@ def test_h_el_redondeo_sin_cuenta_va_a_alerta_sin_asiento(catalogo):
                 "cargos_globales": Decimal("1000.00"),
                 "total_a_pagar": Decimal("596000.00"),
             },
-            "Cargo al pie de 1000.00 (Flete)",
+            "Cargo al pie de $ 1.000 (Flete)",
         ),
-        ({"anticipo": Decimal("95000.00"), "total_a_pagar": Decimal("500000.00")}, "Anticipo (PrepaidAmount) de"),
+        (
+            {"anticipo": Decimal("95000.00"), "total_a_pagar": Decimal("500000.00")},
+            "Anticipo (PrepaidAmount) de $ 95.000:",
+        ),
     ],
 )
 def test_cargos_al_pie_y_anticipos_sin_cuenta_van_a_alerta_sin_asiento(catalogo, cambios, texto):
@@ -188,7 +191,7 @@ def test_e_el_inc_sin_cuenta_en_el_catalogo_va_a_alerta_sin_asiento(catalogo):
     resultado = clasificar(_factura("e_inc.xml"), catalogo)
     assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
     assert any(
-        "impuesto nacional al consumo (INC) por 8000.00 y el catálogo no tiene cuenta" in m
+        "impuesto nacional al consumo (INC) por $ 8.000 y el catálogo no tiene cuenta" in m
         for m in resultado.motivos_alerta
     )
 
@@ -217,7 +220,7 @@ def test_otro_tributo_va_a_alerta_sin_asiento(catalogo):
     )
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
-    assert any("tributo con código 03 por 1000.00" in m for m in resultado.motivos_alerta)
+    assert any("tributo con código 03 por $ 1.000:" in m for m in resultado.motivos_alerta)
 
 
 RETENCIONES = [
@@ -257,7 +260,7 @@ def test_una_retencion_desconocida_va_a_alerta_sin_asiento(catalogo):
     factura = replace(_factura("f_retenciones_contado.xml"), retenciones=(Impuesto("99", Decimal("100.00")),))
     resultado = clasificar(factura, catalogo)
     assert resultado.asiento is None
-    assert any("retención con código 99 por 100.00" in m for m in resultado.motivos_alerta)
+    assert any("retención con código 99 por $ 100:" in m for m in resultado.motivos_alerta)
 
 
 def test_retenciones_en_credito_en_la_configuracion(monkeypatch, tmp_path):

@@ -151,6 +151,21 @@ def texto_fragmento(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | 
     return "\n".join(partes)
 
 
+# La primera línea de texto_fragmento: "Cuenta 4145: TRANSPORTE, ALMACENAMIENTO Y COMUNICACIONES."
+_PRIMERA_LINEA = re.compile(r"^Cuenta (?P<codigo>\S+): (?P<nombre>.+)\.$")
+
+
+def nombre_en_fragmento(codigo: str, texto: str | None) -> str | None:
+    """
+    El nombre de la cuenta tal como quedó en el texto de su fragmento (la primera línea de texto_fragmento), o
+    None si el texto no es de esa cuenta o no trae el nombre (evidencia de fases anteriores).
+    """
+    coincidencia = _PRIMERA_LINEA.match((texto or "").split("\n", 1)[0].strip())
+    if coincidencia is None or coincidencia["codigo"] != codigo:
+        return None
+    return coincidencia["nombre"].strip() or None
+
+
 def texto_para_llm(codigo: str, catalogo: CatalogoPUC, oficial: TextoOficial | None) -> str:
     """
     Lo que recibe el LLM de cada cuenta recuperada: código, nombre oficial (o el del catálogo si no hay texto

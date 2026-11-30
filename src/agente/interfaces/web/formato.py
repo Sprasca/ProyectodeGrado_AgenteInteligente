@@ -40,8 +40,9 @@ from ...domain.factura import (
 )
 from ...domain.jornada import ZONA_COLOMBIA
 from ...domain.notificaciones import TITULOS
-
-CENTAVO = Decimal("0.01")
+from ...domain.texto import CENTAVO, cifra, pesos
+from ...domain.texto import a_decimal as _decimal
+from ...domain.texto import miles as _miles
 
 # Por tipo: los miembros de dos StrEnum con el mismo valor son iguales (EstadoLinea.CLASIFICADA ==
 # TipoEvento.CLASIFICADA), así que no pueden compartir un diccionario.
@@ -146,42 +147,12 @@ def tributo(codigo: str) -> str:
     return TRIBUTOS.get(codigo, f"Tributo {codigo}")
 
 
-def _miles(entero: int) -> str:
-    return f"{entero:,}".replace(",", ".")
-
-
-def _decimal(valor: Any) -> Decimal | None:
-    """
-    El valor como Decimal, o None si falta o no es un número. Los datos guardados de fases anteriores pueden no
-    traer un campo (por ejemplo, la confianza de una línea): en la plantilla llega indefinido y se muestra vacío.
-    """
-    if valor is None or isinstance(valor, bool) or not isinstance(valor, (int, float, Decimal, str)):
-        return None
-    try:
-        numero = Decimal(str(valor).strip())
-    except InvalidOperation:
-        return None
-    return numero if numero.is_finite() else None
-
-
-def pesos(valor: Any) -> str:
-    """Decimal('1190000') → '$ 1.190.000'; Decimal('1190000.5') → '$ 1.190.000,50'; sin valor → ''."""
-    cifra = _decimal(valor)
-    if cifra is None:
-        return ""
-    numero = cifra.quantize(CENTAVO, rounding=ROUND_HALF_UP)
-    signo = "-" if numero < 0 else ""
-    entero, centavos = divmod(abs(numero) * 100, 100)
-    texto = f"{signo}$ {_miles(int(entero))}"
-    return f"{texto},{int(centavos):02d}" if centavos else texto
-
-
 def numero(valor: Any) -> str:
     """Una cantidad con separador de miles y coma decimal, sin ceros de sobra: 1.500 o 2,5."""
-    cifra = _decimal(valor)
-    if cifra is None:
+    cantidad = _decimal(valor)
+    if cantidad is None:
         return ""
-    texto = f"{cifra.normalize():f}"
+    texto = f"{cantidad.normalize():f}"
     entero, _, decimales = texto.partition(".")
     signo = "-" if entero.startswith("-") else ""
     entero = _miles(int(entero.lstrip("-") or "0"))
@@ -193,8 +164,8 @@ def porcentaje(valor: Any, *, fraccion: bool = False) -> str:
     base = _decimal(valor)
     if base is None:
         return ""
-    cifra = base * (100 if fraccion else 1)
-    return f"{numero(cifra.quantize(CENTAVO, rounding=ROUND_HALF_UP))} %"
+    cantidad = base * (100 if fraccion else 1)
+    return f"{numero(cantidad.quantize(CENTAVO, rounding=ROUND_HALF_UP))} %"
 
 
 def _a_colombia(momento: datetime) -> datetime:
@@ -274,6 +245,7 @@ def para_editar(valor: Any) -> str:
 
 FILTROS = {
     "pesos": pesos,
+    "cifra": cifra,
     "numero": numero,
     "porcentaje": porcentaje,
     "fecha": fecha,
