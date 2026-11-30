@@ -17,8 +17,10 @@ from pathlib import Path
 import pytest
 from fabricas import cufe_unico, xml_factura
 from limpieza_bd import borrar_notificaciones, borrar_transacciones
+from repositorio_carpeta_memoria import RepositorioCarpetaVigiladaMemoria
 from sqlalchemy import func, select
 
+from agente import composicion
 from agente.application.clasificar_con_nlp import invalidar_catalogo
 from agente.application.recepcion import (
     SUFIJO_MOTIVO,
@@ -178,7 +180,17 @@ def test_xml_invalido_y_duplicado_van_a_no_recibidos(vigilante_en_marcha, fabric
     assert notificaciones["archivo:no-es-factura.xml"] == "ARCHIVO_NO_RECIBIDO"
 
 
-def test_script_una_vez_procesa_lo_que_ya_estaba_en_la_carpeta(entrada, fabrica_bd):
+@pytest.fixture
+def vigila_la_entrada(entrada, monkeypatch):
+    """
+    Sin la carpeta elegida en la web de quien corre las pruebas (su base puede tener una guardada, y otro vigilante
+    encendido la lee): el script ve una carpeta vigilada sin elegir y vigila DIRECTORIO_ENTRADA, la temporal.
+    """
+    monkeypatch.setattr(composicion, "repositorio_carpeta_vigilada", RepositorioCarpetaVigiladaMemoria)
+    return entrada
+
+
+def test_script_una_vez_procesa_lo_que_ya_estaba_en_la_carpeta(entrada, vigila_la_entrada, fabrica_bd):
     numero = _numero()
     (entrada / "pendiente.xml").write_bytes(xml_factura(numero))
 
