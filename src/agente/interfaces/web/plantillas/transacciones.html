@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block titulo %}Transacciones del día{% endblock %}
 {% block contenido %}
-<h1>Transacciones de la jornada {{ fecha_jornada|fecha }}{% if es_la_jornada_en_curso %} (en curso){% endif %}</h1>
+{% call ui.encabezado("Transacciones de la jornada " ~ fecha_jornada|fecha ~ (" (en curso)" if es_la_jornada_en_curso else "")) %}
 <form method="get" action="/web/transacciones" class="formulario en-linea">
   <label>Jornada <input type="date" name="fecha_jornada" value="{{ fecha_jornada }}"></label>
   <button type="submit" class="secundario">Ver</button>
   {% if not es_la_jornada_en_curso %}<a href="/web/transacciones">Volver a la jornada en curso</a>{% endif %}
 </form>
+{% endcall %}
 <div id="del-dia" data-sondeo hx-get="/web/transacciones/tabla?fecha_jornada={{ fecha_jornada }}" hx-headers='{"X-Sondeo": "1"}'
      hx-trigger="every {{ intervalo }}s, refrescar">
   {% include "transacciones/_del_dia.html" %}

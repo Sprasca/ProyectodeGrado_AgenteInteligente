@@ -458,6 +458,43 @@ details.rechazar .formulario { margin: 0; }
 table.totales td:first-child { color: var(--texto-2); }
 table.totales tfoot td:first-child { color: var(--texto); }
 
+/* Transacciones del día: cifras de la jornada */
+.cifras { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 6px; padding: 0; list-style: none; }
+.cifras li {
+  display: flex; align-items: center; gap: 10px; min-width: 150px; padding: 12px 16px;
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-tarjeta); box-shadow: var(--sombra);
+  color: var(--texto-2);
+}
+.cifras strong { font-size: 1.45rem; font-weight: 700; color: var(--marca-700); font-variant-numeric: tabular-nums; line-height: 1.1; }
+p.actualizado { margin: 0 0 20px; font-size: 12.5px; }
+td a.factura { font-weight: 600; text-decoration: none; }
+td a.factura:hover { text-decoration: underline; }
+
+/* Jornada */
+.datos dd.con-alertas { background: var(--alerta-bg); color: var(--alerta-texto); }
+
+/* Cargar facturas */
+.carga-manual .formulario { margin: 0; }
+label.zona-archivos { gap: 8px; }
+label.zona-archivos input[type="file"] {
+  padding: 22px 18px; border: 2px dashed var(--borde-campo); border-radius: var(--radio-tarjeta);
+  background: var(--superficie-2); transition: border-color var(--transicion), background var(--transicion);
+}
+label.zona-archivos input[type="file"]:hover { border-color: var(--marca-600); background: var(--marca-100); }
+.tarjeta-pie .indicador { margin-right: auto; }
+.carpeta-vigilada { padding: 14px 16px; margin: 0 0 18px; border-radius: var(--radio-campo); background: var(--marca-100); }
+.carpeta-vigilada p { margin: 0; }
+.carpeta-vigilada p + p { margin-top: 6px; }
+.carpeta-vigilada strong.ruta { color: var(--marca-700); }
+#explorador h3 { margin-top: 0; }
+.carpeta-abierta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.carpetas li.subir a { color: var(--marca-600); font-weight: 600; }
+.carpetas li.subir a::before { display: none; }
+.carpetas li.vacio { padding: 22px 12px; }
+#explorador .acciones.derecha { margin: 0; }
+details.historial { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--borde-suave); }
+details.historial .tabla { margin: 0; }
+
 /* Alertas */
 table.alertas td { vertical-align: middle; }
 table.alertas td.motivo-alerta { min-width: 260px; }
