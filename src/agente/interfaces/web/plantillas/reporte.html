@@ -1,84 +1,90 @@
 {% extends "base.html" %}
 {% block titulo %}Reporte {{ r.numero }} del {{ r.fecha_jornada|fecha }}{% endblock %}
+{% block migas %}{{ r.tipo|etiqueta }} n.º {{ r.numero }} del {{ r.fecha_jornada|fecha }}{% endblock %}
 {% block contenido %}
-<h1>Reporte {{ r.tipo|etiqueta|lower }} n.º {{ r.numero }} de la jornada {{ r.fecha_jornada|fecha }} <span class="etiqueta {{ r.estado }}">{{ r.estado|etiqueta }}</span></h1>
-<p class="tenue">Corte: {{ r.corte|fecha_hora }} · Consolidado el {{ r.creado_en|fecha_hora }}{% if r.exportado_en %} · Exportado el {{ r.exportado_en|fecha_hora }} por {{ nombres.get(r.exportado_por, "usuario n.º " ~ r.exportado_por) }}{% endif %}</p>
+<header class="encabezado">
+  <div>
+    <h1>Reporte {{ r.tipo|etiqueta|lower }} n.º {{ r.numero }} de la jornada {{ r.fecha_jornada|fecha }} {{ ui.chip_estado(r.estado) }}</h1>
+    <p class="tenue">Corte: {{ r.corte|fecha_hora }} · Consolidado el {{ r.creado_en|fecha_hora }}{% if r.exportado_en %} · Exportado el {{ r.exportado_en|fecha_hora }} por {{ nombres.get(r.exportado_por, "usuario n.º " ~ r.exportado_por) }}{% endif %}</p>
+  </div>
+</header>
 
-<div class="columnas">
-  <section class="tarjeta">
-    <h2>Resumen</h2>
-    <dl class="datos">
-      <dt>Transacciones</dt><dd>{{ r.numero_transacciones }}</dd>
-      <dt>Valor total</dt><dd>{{ r.valor_total|pesos }}</dd>
-      <dt>Total débitos</dt><dd>{{ r.total_debito|pesos }}</dd>
-      <dt>Total créditos</dt><dd>{{ r.total_credito|pesos }}</dd>
-    </dl>
+<div class="dos-columnas">
+  <div class="columna">
+    {% call ui.tarjeta("Totales por cuenta") %}
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Cuenta</th><th class="valor">Débito</th><th class="valor">Crédito</th></tr></thead>
+        <tbody>
+          {% for s in r.subtotales %}
+          <tr><td><span class="cuenta">{{ s.cuenta }}</span> {{ cuentas.get(s.cuenta, "") }}</td><td class="valor">{{ s.debito|pesos }}</td><td class="valor">{{ s.credito|pesos }}</td></tr>
+          {% for m in r.movimientos if m.cuenta == s.cuenta and m.codigo != s.cuenta %}
+          <tr class="subcuenta"><td class="tenue">{{ m.codigo }} {{ cuentas.get(m.codigo, "") }}</td><td class="valor tenue">{{ m.debito|pesos }}</td><td class="valor tenue">{{ m.credito|pesos }}</td></tr>
+          {% endfor %}
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><td>Totales</td><td class="valor">{{ r.total_debito|pesos }}</td><td class="valor">{{ r.total_credito|pesos }}</td></tr></tfoot>
+      </table>
+    </div>
+    {% if r.total_debito == r.total_credito %}
+    <div class="barra-cuadre cuadrado"><span>Cuadrado</span><span class="valor">{{ r.total_debito|pesos }}</span></div>
+    {% else %}
+    <div class="barra-cuadre descuadrado"><span>Descuadrado</span><span class="valor">{{ (r.total_debito - r.total_credito)|abs|pesos }}</span></div>
+    {% endif %}
+    {% endcall %}
+
+    {% call ui.tarjeta("Historial") %}
+    <ol class="linea-tiempo">
+      {% for e in eventos %}
+      <li>
+        <span>
+          <b>{{ e.tipo|etiqueta }}</b>
+          <span class="sub">{{ e.fecha|fecha_hora }} · {% if e.usuario_id is not none %}{{ nombres.get(e.usuario_id, "Usuario n.º " ~ e.usuario_id) }}{% else %}Cierre programado{% endif %}</span>
+          {% if e.motivo %}<span class="detalle">{{ e.motivo }}</span>{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endcall %}
+  </div>
+
+  <div class="columna">
+    {% call ui.tarjeta("Resumen") %}
+    {% call ui.datos() %}
+      {{ ui.dato("Transacciones", r.numero_transacciones) }}
+      {{ ui.dato("Valor total", r.valor_total|pesos, clase="num") }}
+      {{ ui.dato("Total débitos", r.total_debito|pesos, clase="num") }}
+      {{ ui.dato("Total créditos", r.total_credito|pesos, clase="num") }}
+    {% endcall %}
     {% if r.estado == "EXPORTADO" %}
     <p><a class="boton" href="/web/reportes/{{ r.id }}/xml">Descargar el XML para el ERP</a></p>
-    {% if r.archivo_sha256 %}<p class="tenue">SHA-256: {{ r.archivo_sha256 }}</p>{% endif %}
+    {% if r.archivo_sha256 %}<p class="tenue ruta">SHA-256: {{ r.archivo_sha256 }}</p>{% endif %}
     {% endif %}
-  </section>
+    {% endcall %}
 
-  {% if r.estado == "CONSOLIDADO" and (puede(Permiso.EXPORTAR_REPORTES) or puede(Permiso.ANULAR_REPORTES)) %}
-  <section class="tarjeta">
-    <h2>Autorizar</h2>
+    {% if r.estado == "CONSOLIDADO" and (puede(Permiso.EXPORTAR_REPORTES) or puede(Permiso.ANULAR_REPORTES)) %}
+    {% call ui.tarjeta("Autorizar", clase="resolver") %}
     {% if puede(Permiso.EXPORTAR_REPORTES) %}
     <p>Verifique los totales por cuenta. Al autorizar se genera el XML para el ERP y el reporte ya no se puede anular.</p>
-    <form method="post" action="/web/reportes/{{ r.id }}/exportar" hx-post="/web/reportes/{{ r.id }}/exportar"
+    <form method="post" action="/web/reportes/{{ r.id }}/exportar" hx-post="/web/reportes/{{ r.id }}/exportar" class="acciones derecha"
           hx-confirm="¿Autorizar y exportar el reporte n.º {{ r.numero }}? No se podrá anular después.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit">Autorizar y exportar</button>
     </form>
     {% endif %}
     {% if puede(Permiso.ANULAR_REPORTES) %}
-    <details>
+    <details class="rechazar">
       <summary>Anular el reporte</summary>
       <form method="post" action="/web/reportes/{{ r.id }}/anular" hx-post="/web/reportes/{{ r.id }}/anular" class="formulario"
             data-borrador="anulacion-{{ r.id }}" hx-confirm="¿Anular el reporte n.º {{ r.numero }}?">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label>Motivo (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
-        <div class="acciones"><button type="submit" class="peligro">Anular</button></div>
+        <div class="acciones derecha"><button type="submit" class="peligro">Anular</button></div>
       </form>
     </details>
     {% endif %}
-  </section>
-  {% endif %}
+    {% endcall %}
+    {% endif %}
+  </div>
 </div>
-
-<section class="tarjeta">
-  <h2>Totales por cuenta</h2>
-  <div class="tabla">
-    <table>
-      <thead><tr><th>Cuenta</th><th class="valor">Débito</th><th class="valor">Crédito</th></tr></thead>
-      <tbody>
-        {% for s in r.subtotales %}
-        <tr><td><strong>{{ s.cuenta }}</strong> {{ cuentas.get(s.cuenta, "") }}</td><td class="valor">{{ s.debito|pesos }}</td><td class="valor">{{ s.credito|pesos }}</td></tr>
-        {% for m in r.movimientos if m.cuenta == s.cuenta and m.codigo != s.cuenta %}
-        <tr><td class="tenue">&nbsp;&nbsp;{{ m.codigo }} {{ cuentas.get(m.codigo, "") }}</td><td class="valor tenue">{{ m.debito|pesos }}</td><td class="valor tenue">{{ m.credito|pesos }}</td></tr>
-        {% endfor %}
-        {% endfor %}
-      </tbody>
-      <tfoot><tr><td>Totales</td><td class="valor">{{ r.total_debito|pesos }}</td><td class="valor">{{ r.total_credito|pesos }}</td></tr></tfoot>
-    </table>
-  </div>
-</section>
-
-<section class="tarjeta">
-  <h2>Historial</h2>
-  <div class="tabla">
-    <table>
-      <thead><tr><th>Fecha y hora</th><th>Estado</th><th>Quién</th><th>Motivo</th></tr></thead>
-      <tbody>
-        {% for e in eventos %}
-        <tr>
-          <td>{{ e.fecha|fecha_hora }}</td>
-          <td>{{ e.tipo|etiqueta }}</td>
-          <td>{% if e.usuario_id is not none %}{{ nombres.get(e.usuario_id, "Usuario n.º " ~ e.usuario_id) }}{% else %}<span class="tenue">Cierre programado</span>{% endif %}</td>
-          <td>{{ e.motivo or "" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
 {% endblock %}

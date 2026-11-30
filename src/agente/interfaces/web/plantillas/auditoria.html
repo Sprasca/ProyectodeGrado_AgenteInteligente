@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block titulo %}Auditoría{% endblock %}
 {% block contenido %}
-<h1>Auditoría de transacciones</h1>
-<p class="tenue">Busque por cualquier combinación de filtros. Cada transacción muestra su trazabilidad completa: quién hizo qué, cuándo y por qué.</p>
-<form method="get" action="/web/auditoria" class="formulario en-linea tarjeta">
+{{ ui.encabezado("Auditoría de transacciones", "Busque por cualquier combinación de filtros. Cada transacción muestra su trazabilidad completa: quién hizo qué, cuándo y por qué.") }}
+{% call ui.tarjeta(clase="busqueda") %}
+<form method="get" action="/web/auditoria" class="formulario en-linea">
   <label>Fecha de la factura desde <input type="date" name="desde" value="{{ filtros.desde }}"></label>
   <label>hasta <input type="date" name="hasta" value="{{ filtros.hasta }}"></label>
   <label>Jornada <input type="date" name="fecha_jornada" value="{{ filtros.fecha_jornada }}"></label>
@@ -15,16 +15,19 @@
   </label>
   <label>Cuenta PUC <input name="cuenta" inputmode="numeric" size="10" value="{{ filtros.cuenta }}" placeholder="4135"></label>
   <label>NIT del adquirente <input name="adquirente" size="14" value="{{ filtros.adquirente }}"></label>
-  <button type="submit">Buscar</button>
-  <a href="/web/auditoria">Limpiar</a>
+  <div class="acciones">
+    <button type="submit">Buscar</button>
+    <a href="/web/auditoria">Limpiar</a>
+  </div>
 </form>
+{% endcall %}
 
 {% if errores %}
 <div class="aviso error"><p>Revise los filtros:</p><ul>{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul></div>
 {% endif %}
 
 {% if resultados is not none %}
-<h2>{{ resultados|length }} transacciones{% if resultados %} por {{ valor_total|pesos }}{% endif %}</h2>
+{% call ui.tarjeta(resultados|length ~ " transacciones" ~ ((" por " ~ valor_total|pesos) if resultados else "")) %}
 {% if hay_mas %}<div class="aviso alerta"><p>Se muestran las primeras {{ maximo }}: acote los filtros para ver el resto.</p></div>{% endif %}
 <div class="tabla">
   <table>
@@ -34,9 +37,9 @@
       <tr>
         <td>{{ t.fecha|fecha }}</td>
         <td>{{ t.fecha_jornada|fecha }}</td>
-        <td><a href="/web/transacciones/{{ t.id }}">{{ t.numero_factura }}</a></td>
+        <td><a class="factura" href="/web/transacciones/{{ t.id }}">{{ t.numero_factura }}</a></td>
         <td>{{ t.nit_adquirente }}</td>
-        <td><span class="etiqueta {{ t.estado }}">{{ t.estado|etiqueta }}</span></td>
+        <td>{{ ui.chip_estado(t.estado) }}</td>
         <td class="tenue">{{ t.partidas|map(attribute="cuenta")|unique|join(", ") }}</td>
         <td class="valor">{{ t.valor_total|pesos }}</td>
       </tr>
@@ -46,5 +49,6 @@
     </tbody>
   </table>
 </div>
+{% endcall %}
 {% endif %}
 {% endblock %}
