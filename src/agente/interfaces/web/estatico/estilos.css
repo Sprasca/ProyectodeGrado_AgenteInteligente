@@ -425,6 +425,43 @@ details[open] > summary { margin-bottom: 10px; }
 .htmx-request .indicador, .htmx-request.indicador { display: inline; }
 
 /* ===== 5. Ajustes por pantalla ================================================================== */
+
+/* Revisión de una transacción */
+.acciones.derecha { justify-content: flex-end; margin-bottom: 0; }
+.resolver .aprobar { margin: 0; }
+.resolver .aprobar label { flex: 1 1 260px; }
+.resolver .aprobar input { width: 100%; }
+details.rechazar { margin: 0; padding-top: 14px; border-top: 1px solid var(--borde-suave); }
+.resolver .aprobar + details.rechazar { margin-top: 18px; }
+details.rechazar > summary { color: var(--error); }
+details.rechazar > summary:hover { color: #8f1c13; }
+details.rechazar .formulario { margin: 0; }
+.correccion .formulario { margin: 0; }
+.correccion .tabla { margin: 0; }
+.correccion td input, .correccion td select { width: 100%; min-width: 0; }
+.correccion th, .correccion td { padding: 8px 6px; }
+.correccion th:first-child, .correccion td:first-child { padding-left: 10px; }
+.correccion th:last-child, .correccion td:last-child { padding-right: 10px; width: 1%; }
+.correccion td:nth-child(1) { min-width: 108px; }
+.correccion td:nth-child(2) { width: 100px; }
+.correccion td:nth-child(3) { min-width: 96px; }
+.correccion td:nth-child(4) { min-width: 110px; }
+.correccion .acciones { margin: 0; }
+.linea-clasificada + .linea-clasificada { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--borde-suave); }
+.linea-titulo { margin: 0 0 10px; }
+.linea-clasificada .datos { grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); }
+.fragmentos li.elegida { border-color: var(--marca-600); background: var(--marca-100); }
+.fragmentos .sub { margin: 6px 0 0; }
+.linea-tiempo .detalle { display: block; margin-top: 2px; }
+.linea-tiempo .sub { display: block; }
+.dos-columnas .tarjeta .tabla th, .dos-columnas .tarjeta .tabla td { padding-left: 10px; padding-right: 10px; }
+table.totales td:first-child { color: var(--texto-2); }
+table.totales tfoot td:first-child { color: var(--texto); }
+
+/* Alertas */
+table.alertas td { vertical-align: middle; }
+table.alertas td.motivo-alerta { min-width: 260px; }
+table.alertas td.accion { text-align: right; width: 1%; }
 .entrar { padding: 28px; box-shadow: var(--sombra-alta); }
 .entrar h1 { font-size: 1.3rem; margin-bottom: 18px; }
 .entrar .formulario { margin: 0; }

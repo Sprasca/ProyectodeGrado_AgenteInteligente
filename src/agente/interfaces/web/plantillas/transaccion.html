@@ -1,11 +1,16 @@
 {% extends "base.html" %}
 {% block titulo %}Factura {{ t.numero_factura }}{% endblock %}
+{% block migas %}Factura {{ t.numero_factura }}{% endblock %}
 {% block contenido %}
-<h1>Factura {{ t.numero_factura }} <span class="etiqueta {{ t.estado }}">{{ t.estado|etiqueta }}</span></h1>
-<p class="tenue">
-  Valor {{ t.valor_total|pesos }} · Adquirente {{ t.nit_adquirente }} · Confianza {{ t.confianza|porcentaje(fraccion=true) }}
-  · Jornada {{ t.fecha_jornada|fecha }}{% if t.reporte_id %} · Incluida en un reporte{% endif %}
-</p>
+<header class="encabezado">
+  <div>
+    <h1>Factura {{ t.numero_factura }} {{ ui.chip_estado(t.estado) }}</h1>
+    <p class="tenue">
+      Valor {{ t.valor_total|pesos }} · Adquirente {{ t.nit_adquirente }} · Confianza {{ t.confianza|porcentaje(fraccion=true) }}
+      · Jornada {{ t.fecha_jornada|fecha }}{% if t.reporte_id %} · Incluida en un reporte{% endif %}
+    </p>
+  </div>
+</header>
 
 {% if t.motivos_alerta %}
 <section class="motivo">
@@ -16,12 +21,16 @@
 <div class="aviso info"><p>Esperando la sugerencia del modelo de lenguaje para las líneas sin regla. La pantalla de transacciones del día se actualiza sola.</p></div>
 {% endif %}
 
-<div class="columnas">
-  <section class="tarjeta">{% include "transaccion/_factura.html" %}</section>
-  <section class="tarjeta">{% include "transaccion/_clasificacion.html" %}</section>
+{# Como la maqueta: a la izquierda el asiento, cómo resolverlo y la factura; a la derecha, por qué y su historia. #}
+<div class="dos-columnas">
+  <div class="columna">
+    {% include "transaccion/_asiento.html" %}
+    {% if puede(Permiso.RESOLVER_TRANSACCIONES) %}{% include "transaccion/_acciones.html" %}{% endif %}
+    {% include "transaccion/_factura.html" %}
+  </div>
+  <div class="columna">
+    {% include "transaccion/_clasificacion.html" %}
+    {% include "transaccion/_eventos.html" %}
+  </div>
 </div>
-
-{% if puede(Permiso.RESOLVER_TRANSACCIONES) %}{% include "transaccion/_acciones.html" %}{% endif %}
-
-<section class="tarjeta">{% include "transaccion/_eventos.html" %}</section>
 {% endblock %}

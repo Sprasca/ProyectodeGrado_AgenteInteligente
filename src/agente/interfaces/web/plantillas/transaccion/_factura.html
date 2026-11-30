@@ -1,14 +1,16 @@
-<h2>Factura</h2>
+{% import "_componentes.html" as ui %}
+{% set descargar %}{% if factura or error_factura %}<a href="/web/transacciones/{{ t.id }}/documento">Descargar el archivo original</a>{% endif %}{% endset %}
+{% call ui.tarjeta("Factura", acciones=descargar) %}
 {% if factura %}
 {% if factura.viene_de_pdf %}<div class="aviso alerta"><p>Leída de un PDF: los datos no se pudieron validar contra la factura electrónica. Compárelos con el archivo.</p></div>{% endif %}
-<dl class="datos">
-  <dt>Número</dt><dd>{{ factura.numero }}</dd>
-  <dt>Fecha</dt><dd>{{ factura.fecha|fecha }}</dd>
-  <dt>Emisor</dt><dd>{{ factura.emisor.nombre }} · NIT {{ factura.emisor.nit }}</dd>
-  <dt>Adquirente</dt><dd>{{ factura.adquirente.nombre }} · NIT {{ factura.adquirente.nit }}</dd>
-  <dt>Pago</dt><dd>{{ factura.condicion_pago|etiqueta }}{% if factura.medio_pago %} (medio {{ factura.medio_pago }}){% endif %}</dd>
-  {% if factura.cufe %}<dt>CUFE</dt><dd class="tenue">{{ factura.cufe[:24] }}…</dd>{% endif %}
-</dl>
+{% call ui.datos() %}
+  {{ ui.dato("Número", factura.numero) }}
+  {{ ui.dato("Fecha", factura.fecha|fecha) }}
+  {{ ui.dato("Emisor", factura.emisor.nombre ~ " · NIT " ~ factura.emisor.nit) }}
+  {{ ui.dato("Adquirente", factura.adquirente.nombre ~ " · NIT " ~ factura.adquirente.nit) }}
+  {% call ui.dato("Pago") %}{{ factura.condicion_pago|etiqueta }}{% if factura.medio_pago %} (medio {{ factura.medio_pago }}){% endif %}{% endcall %}
+  {% if factura.cufe %}{{ ui.dato("CUFE", factura.cufe[:24] ~ "…", clase="tenue ruta") }}{% endif %}
+{% endcall %}
 
 <h3>Líneas</h3>
 <div class="tabla">
@@ -30,7 +32,7 @@
 
 <h3>Totales</h3>
 <div class="tabla">
-  <table>
+  <table class="totales">
     <tbody>
       <tr><td>Subtotal de las líneas</td><td class="valor">{{ factura.subtotal_lineas|pesos }}</td></tr>
       {% if factura.descuento_global %}<tr><td>Descuento</td><td class="valor">-{{ factura.descuento_global|pesos }}</td></tr>{% endif %}
@@ -49,10 +51,9 @@
     <tfoot><tr><td>Total a pagar</td><td class="valor">{{ factura.total_a_pagar|pesos }}</td></tr></tfoot>
   </table>
 </div>
-<p><a href="/web/transacciones/{{ t.id }}/documento">Descargar el archivo original</a></p>
 {% elif error_factura %}
 <div class="aviso error"><p>{{ error_factura }}</p></div>
-<p><a href="/web/transacciones/{{ t.id }}/documento">Descargar el archivo original</a></p>
 {% else %}
-<p class="vacio">Esta transacción no tiene el documento original guardado.</p>
+{{ ui.vacio("Esta transacción no tiene el documento original guardado.") }}
 {% endif %}
+{% endcall %}
