@@ -19,6 +19,7 @@ from ....domain.enums import (
     EstadoReporte,
 )
 from ....domain.jornada import hora_hhmm
+from ....domain.reportes import ArchivoExportado
 from ..dependencias import (
     Autorizado,
     RepoHorario,
@@ -132,6 +133,11 @@ def descargar_xml(id_reporte: uuid.UUID, reportes: RepoReportes) -> Response:
     archivo = reportes_casos.archivo_exportado(reportes, id_reporte)
     if archivo is None:
         raise HTTPException(404, f"El reporte {id_reporte} no ha sido exportado.")
+    return respuesta_xml(archivo)
+
+
+def respuesta_xml(archivo: ArchivoExportado) -> Response:
+    """El XML para descargar, con su nombre y su SHA-256 (también la usa la interfaz web)."""
     return Response(
         content=archivo.contenido,
         media_type="application/xml",

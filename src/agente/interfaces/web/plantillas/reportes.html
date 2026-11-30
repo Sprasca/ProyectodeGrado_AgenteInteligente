@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Reportes{% endblock %}
+{% block contenido %}
+<h1>Reportes de transacciones diarias</h1>
+<form method="get" action="/web/reportes" class="formulario en-linea">
+  <label>Estado
+    <select name="estado">
+      <option value="">Todos</option>
+      {% for e in estados %}<option value="{{ e }}"{% if estado == e %} selected{% endif %}>{{ e|etiqueta }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Jornada <input type="date" name="fecha_jornada" value="{{ fecha_jornada or '' }}"></label>
+  <button type="submit" class="secundario">Filtrar</button>
+</form>
+<div class="tabla">
+  <table>
+    <thead><tr><th>Jornada</th><th>Reporte</th><th>Estado</th><th>Corte</th><th class="valor">Transacciones</th><th class="valor">Valor total</th><th></th></tr></thead>
+    <tbody>
+      {% for r in reportes %}
+      <tr>
+        <td>{{ r.fecha_jornada|fecha }}</td>
+        <td>{{ r.tipo|etiqueta }} n.º {{ r.numero }}</td>
+        <td><span class="etiqueta {{ r.estado }}">{{ r.estado|etiqueta }}</span></td>
+        <td>{{ r.corte|fecha_hora }}</td>
+        <td class="valor">{{ r.numero_transacciones }}</td>
+        <td class="valor">{{ r.valor_total|pesos }}</td>
+        <td><a href="/web/reportes/{{ r.id }}">Ver</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="vacio">No hay reportes{% if estado or fecha_jornada %} con ese filtro{% endif %}.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

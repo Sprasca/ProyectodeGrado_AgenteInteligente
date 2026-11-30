@@ -45,6 +45,13 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     ("POST", "/transacciones/{id_transaccion}/aprobar"): Permiso.RESOLVER_TRANSACCIONES,
     ("POST", "/transacciones/{id_transaccion}/corregir"): Permiso.RESOLVER_TRANSACCIONES,
     ("POST", "/transacciones/{id_transaccion}/rechazar"): Permiso.RESOLVER_TRANSACCIONES,
+    # Reportes (RF06, RF07): los consultan y descargan el contador y el auxiliar; solo el contador los exporta
+    # y los anula.
+    ("GET", "/reportes"): Permiso.LEER,
+    ("GET", "/reportes/{id_reporte}"): Permiso.LEER,
+    ("GET", "/reportes/{id_reporte}/xml"): Permiso.LEER,
+    ("POST", "/reportes/{id_reporte}/exportar"): Permiso.EXPORTAR_REPORTES,
+    ("POST", "/reportes/{id_reporte}/anular"): Permiso.ANULAR_REPORTES,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -63,6 +70,7 @@ MENU: tuple[EntradaMenu, ...] = (
     EntradaMenu("Jornada", "/jornada", Permiso.LEER),
     EntradaMenu("Cargar facturas", "/cargar", Permiso.CARGAR_FACTURAS),
     EntradaMenu("Transacciones del día", "/transacciones", Permiso.LEER),
+    EntradaMenu("Reportes", "/reportes", Permiso.LEER),
     EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),
 )
 

@@ -46,6 +46,13 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     ("POST", "/transacciones/{id_transaccion}/aprobar"): {C},
     ("POST", "/transacciones/{id_transaccion}/corregir"): {C},
     ("POST", "/transacciones/{id_transaccion}/rechazar"): {C},
+    # Reportes: consulta y descarga del XML para los dos (el auxiliar lo carga en el ERP); solo el contador
+    # exporta y anula.
+    ("GET", "/reportes"): {C, A},
+    ("GET", "/reportes/{id_reporte}"): {C, A},
+    ("GET", "/reportes/{id_reporte}/xml"): {C, A},
+    ("POST", "/reportes/{id_reporte}/exportar"): {C},
+    ("POST", "/reportes/{id_reporte}/anular"): {C},
 }
 
 

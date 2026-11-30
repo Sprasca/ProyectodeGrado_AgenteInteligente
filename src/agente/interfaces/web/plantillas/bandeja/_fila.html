@@ -3,6 +3,11 @@
   <td><span class="etiqueta {{ n.tipo }}">{{ n.tipo|etiqueta }}</span><br><span class="tenue">{{ n.clase|etiqueta }}</span></td>
   <td>
     {{ n.mensaje }}
+    {% if puede(Permiso.LEER) %}
+    {% if n.transaccion_id %}<br><a href="/web/transacciones/{{ n.transaccion_id }}">Ver la transacción</a>{% endif %}
+    {% if n.reporte_id %}<br><a href="/web/reportes/{{ n.reporte_id }}">Ver el reporte</a>{% endif %}
+    {% if n.tipo == "CONSOLIDACION_BLOQUEADA" and puede(Permiso.RESOLVER_TRANSACCIONES) %}<br><a href="/web/alertas">Ir a las alertas</a>{% endif %}
+    {% endif %}
   </td>
   <td>
     {% if n.atendida_en %}Atendida el {{ n.atendida_en|fecha_hora }}{% if n.resolucion %}<br><span class="tenue">{{ n.resolucion }}</span>{% endif %}
