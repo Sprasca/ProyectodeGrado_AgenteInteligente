@@ -1,64 +1,21 @@
-"""Permisos de la API: ÚNICO lugar donde se decide qué rol puede usar cada ruta.
+"""Permisos de la API: ÚNICO lugar donde se decide qué permiso exige cada ruta.
 
-- PERMISOS_POR_ROL: qué puede hacer cada rol.
+- PERMISOS_POR_ROL (qué puede hacer cada rol) está en agente.application.permisos, compartido con la web.
 - PERMISO_POR_RUTA: qué permiso exige cada (método, ruta).
 Una ruta protegida que no esté en PERMISO_POR_RUTA queda negada para todos (403).
 """
 
 from __future__ import annotations
 
-from enum import StrEnum
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 
-from ...domain.enums import Rol
+from ...application.permisos import PERMISOS_POR_ROL as PERMISOS_POR_ROL
+from ...application.permisos import Permiso as Permiso
+from ...application.permisos import tiene_permiso as tiene_permiso
 from ...domain.usuarios import Usuario
 from .autenticacion import usuario_actual
-
-
-class Permiso(StrEnum):
-    LEER = "LEER"  # consultar transacciones, eventos, documentos, cuentas y reglas
-    CARGAR_FACTURAS = "CARGAR_FACTURAS"
-    RESOLVER_TRANSACCIONES = "RESOLVER_TRANSACCIONES"  # aprobar, corregir, rechazar
-    ADMINISTRAR_CATALOGO = "ADMINISTRAR_CATALOGO"  # crear cuentas; crear, editar, activar y desactivar reglas
-    ADMINISTRAR_USUARIOS = "ADMINISTRAR_USUARIOS"
-    CONSOLIDAR_REPORTES = "CONSOLIDAR_REPORTES"  # cerrar la jornada (RF06)
-    EXPORTAR_REPORTES = "EXPORTAR_REPORTES"  # autorizar y exportar en un solo paso (RF07)
-    ANULAR_REPORTES = "ANULAR_REPORTES"  # anular un reporte CONSOLIDADO (ampliación del manual)
-    CONFIGURAR_JORNADA = "CONFIGURAR_JORNADA"  # cambiar la hora de apertura y de cierre de la jornada
-    # Cada usuario solo ve y atiende sus propias notificaciones (lo decide el repositorio, no la ruta).
-    LEER_NOTIFICACIONES = "LEER_NOTIFICACIONES"
-    ATENDER_NOTIFICACIONES = "ATENDER_NOTIFICACIONES"
-
-
-PERMISOS_POR_ROL: dict[Rol, frozenset[Permiso]] = {
-    Rol.CONTADOR: frozenset(
-        {
-            Permiso.LEER,
-            Permiso.RESOLVER_TRANSACCIONES,
-            Permiso.ADMINISTRAR_CATALOGO,
-            Permiso.CONSOLIDAR_REPORTES,
-            Permiso.EXPORTAR_REPORTES,
-            Permiso.ANULAR_REPORTES,
-            Permiso.CONFIGURAR_JORNADA,
-            Permiso.LEER_NOTIFICACIONES,
-            Permiso.ATENDER_NOTIFICACIONES,
-        }
-    ),
-    Rol.AUXILIAR: frozenset(
-        {
-            Permiso.LEER,
-            Permiso.CARGAR_FACTURAS,
-            Permiso.CONSOLIDAR_REPORTES,
-            Permiso.LEER_NOTIFICACIONES,
-            Permiso.ATENDER_NOTIFICACIONES,
-        }
-    ),
-    # El ADMIN administra usuarios y, como responsable de mantenimiento, recibe las notificaciones técnicas.
-    # No lee ni resuelve transacciones ni edita reglas.
-    Rol.ADMIN: frozenset({Permiso.ADMINISTRAR_USUARIOS, Permiso.LEER_NOTIFICACIONES, Permiso.ATENDER_NOTIFICACIONES}),
-}
 
 PERMISO_POR_RUTA: dict[tuple[str, str], Permiso] = {
     # Facturas
@@ -109,10 +66,6 @@ PERMISO_POR_RUTA: dict[tuple[str, str], Permiso] = {
 
 # Rutas sin token.
 RUTAS_PUBLICAS: frozenset[tuple[str, str]] = frozenset({("GET", "/salud"), ("POST", "/auth/token")})
-
-
-def tiene_permiso(rol: Rol, permiso: Permiso) -> bool:
-    return permiso in PERMISOS_POR_ROL.get(rol, frozenset())
 
 
 def autorizar(request: Request, usuario: Annotated[Usuario, Depends(usuario_actual)]) -> Usuario:
