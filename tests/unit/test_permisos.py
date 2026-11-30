@@ -21,6 +21,10 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     # Cargar facturas: solo AUXILIAR.
     ("POST", "/facturas/clasificar"): {A},
     ("POST", "/carpeta/procesar"): {A},
+    # Carpeta vigilada por la recepción automática: la consultan el CONTADOR y el AUXILIAR; la cambia el AUXILIAR.
+    ("GET", "/recepcion/carpeta"): LECTURA,
+    ("GET", "/recepcion/carpeta/historial"): LECTURA,
+    ("PUT", "/recepcion/carpeta"): {A},
     # Lectura: CONTADOR y AUXILIAR (el ADMIN no lee transacciones ni reglas).
     ("GET", "/transacciones"): LECTURA,
     ("GET", "/transacciones/{id_transaccion}"): LECTURA,
@@ -85,6 +89,7 @@ CUERPOS = {
     ("PUT", "/usuarios/{id_usuario}"): {"json": {"nombre_completo": "Otro nombre"}},
     ("POST", "/reportes/{id_reporte}/anular"): {"json": {"motivo": "Motivo de prueba"}},
     ("PUT", "/reportes/horario"): {"json": {"hora_apertura": "08:00", "hora_cierre": "18:00"}},
+    ("PUT", "/recepcion/carpeta"): {"json": {"ruta": ""}},
 }
 
 

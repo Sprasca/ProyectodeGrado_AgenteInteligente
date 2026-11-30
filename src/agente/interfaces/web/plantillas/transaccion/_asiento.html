@@ -1,0 +1,23 @@
+{% set partidas = partidas if partidas is defined else t.partidas %}
+<div class="tabla">
+  <table>
+    <thead><tr><th>Cuenta</th><th>Descripción</th><th class="valor">Débito</th><th class="valor">Crédito</th></tr></thead>
+    <tbody>
+      {% for p in partidas %}
+      <tr>
+        <td>{{ p.cuenta }} <span class="tenue">{{ cuentas.get(p.cuenta, "") }}</span></td>
+        <td>{{ p.descripcion }}</td>
+        <td class="valor">{% if p.naturaleza == "DEBITO" %}{{ p.valor|pesos }}{% endif %}</td>
+        <td class="valor">{% if p.naturaleza == "CREDITO" %}{{ p.valor|pesos }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="2">Totales</td>
+        <td class="valor">{{ partidas|selectattr("naturaleza", "equalto", "DEBITO")|sum(attribute="valor")|pesos }}</td>
+        <td class="valor">{{ partidas|selectattr("naturaleza", "equalto", "CREDITO")|sum(attribute="valor")|pesos }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>

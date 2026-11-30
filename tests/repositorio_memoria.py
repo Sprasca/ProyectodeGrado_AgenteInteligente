@@ -25,6 +25,7 @@ from agente.domain.puc import CatalogoPUC
 from agente.domain.reportes import exigir_sin_reporte
 from agente.domain.resultado import ResultadoClasificacion
 from agente.domain.transacciones import (
+    CriteriosBusqueda,
     exigir_motivo,
     motivo_opcional,
     validar_aprobacion,
@@ -177,6 +178,20 @@ class RepositorioMemoria:
 
     def listar(self, estado: EstadoTransaccion | None = None) -> list[TransaccionRegistrada]:
         return [t for t in self._por_id.values() if estado is None or t.estado == estado]
+
+    def buscar(self, criterios: CriteriosBusqueda, limite: int | None = None) -> list[TransaccionRegistrada]:
+        encontradas = [
+            t
+            for t in self._por_id.values()
+            if criterios.cumple(
+                fecha=t.fecha,
+                fecha_jornada=t.fecha_jornada,
+                estado=t.estado,
+                nit_adquirente=t.nit_adquirente,
+                cuentas=[p.cuenta for p in t.partidas],
+            )
+        ]
+        return encontradas[:limite] if limite is not None else encontradas
 
     def _cargar(self, id_transaccion: uuid.UUID) -> TransaccionRegistrada:
         t = self._por_id.get(id_transaccion)

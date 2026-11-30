@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Factura {{ t.numero_factura }}{% endblock %}
+{% block contenido %}
+<h1>Factura {{ t.numero_factura }} <span class="etiqueta {{ t.estado }}">{{ t.estado|etiqueta }}</span></h1>
+<p class="tenue">
+  Valor {{ t.valor_total|pesos }} · Adquirente {{ t.nit_adquirente }} · Confianza {{ t.confianza|porcentaje(fraccion=true) }}
+  · Jornada {{ t.fecha_jornada|fecha }}{% if t.reporte_id %} · Incluida en un reporte{% endif %}
+</p>
+
+{% if t.motivos_alerta %}
+<section class="motivo">
+  <h2>Por qué quedó en alerta</h2>
+  <ul>{% for m in t.motivos_alerta %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% elif t.estado == "EN_COLA_LLM" %}
+<div class="aviso info"><p>Esperando la sugerencia del modelo de lenguaje para las líneas sin regla. La pantalla de transacciones del día se actualiza sola.</p></div>
+{% endif %}
+
+<div class="columnas">
+  <section class="tarjeta">{% include "transaccion/_factura.html" %}</section>
+  <section class="tarjeta">{% include "transaccion/_clasificacion.html" %}</section>
+</div>
+
+{% if puede(Permiso.RESOLVER_TRANSACCIONES) %}{% include "transaccion/_acciones.html" %}{% endif %}
+
+<section class="tarjeta">{% include "transaccion/_eventos.html" %}</section>
+{% endblock %}

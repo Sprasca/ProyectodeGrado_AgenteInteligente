@@ -1,0 +1,58 @@
+<h2>Factura</h2>
+{% if factura %}
+{% if factura.viene_de_pdf %}<div class="aviso alerta"><p>Leída de un PDF: los datos no se pudieron validar contra la factura electrónica. Compárelos con el archivo.</p></div>{% endif %}
+<dl class="datos">
+  <dt>Número</dt><dd>{{ factura.numero }}</dd>
+  <dt>Fecha</dt><dd>{{ factura.fecha|fecha }}</dd>
+  <dt>Emisor</dt><dd>{{ factura.emisor.nombre }} · NIT {{ factura.emisor.nit }}</dd>
+  <dt>Adquirente</dt><dd>{{ factura.adquirente.nombre }} · NIT {{ factura.adquirente.nit }}</dd>
+  <dt>Pago</dt><dd>{{ factura.condicion_pago|etiqueta }}{% if factura.medio_pago %} (medio {{ factura.medio_pago }}){% endif %}</dd>
+  {% if factura.cufe %}<dt>CUFE</dt><dd class="tenue">{{ factura.cufe[:24] }}…</dd>{% endif %}
+</dl>
+
+<h3>Líneas</h3>
+<div class="tabla">
+  <table>
+    <thead><tr><th>Descripción</th><th class="valor">Cantidad</th><th class="valor">Descuento</th><th>Tarifa</th><th class="valor">Valor</th></tr></thead>
+    <tbody>
+      {% for linea in factura.lineas %}
+      <tr>
+        <td>{{ linea.descripcion }}</td>
+        <td class="valor">{{ linea.cantidad|numero }}</td>
+        <td class="valor">{% if linea.descuento %}{{ linea.descuento|pesos }}{% endif %}</td>
+        <td>{% for i in linea.impuestos %}{{ i.codigo|tributo }}{% if i.porcentaje is not none %} {{ i.porcentaje|porcentaje }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="tenue">—</span>{% endfor %}</td>
+        <td class="valor">{{ linea.valor_linea|pesos }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h3>Totales</h3>
+<div class="tabla">
+  <table>
+    <tbody>
+      <tr><td>Subtotal de las líneas</td><td class="valor">{{ factura.subtotal_lineas|pesos }}</td></tr>
+      {% if factura.descuento_global %}<tr><td>Descuento</td><td class="valor">-{{ factura.descuento_global|pesos }}</td></tr>{% endif %}
+      {% if factura.cargos_globales %}<tr><td>Cargos</td><td class="valor">{{ factura.cargos_globales|pesos }}</td></tr>{% endif %}
+      <tr><td>Base gravable</td><td class="valor">{{ factura.base_gravable|pesos }}</td></tr>
+      {% for i in factura.impuestos %}
+      <tr><td>{{ i.codigo|tributo }}{% if i.porcentaje is not none %} {{ i.porcentaje|porcentaje }}{% endif %}{% if i.base is not none %} <span class="tenue">sobre {{ i.base|pesos }}</span>{% endif %}</td><td class="valor">{{ i.valor|pesos }}</td></tr>
+      {% endfor %}
+      <tr><td>Total con impuestos</td><td class="valor">{{ factura.total_con_impuestos|pesos }}</td></tr>
+      {% for r in factura.retenciones %}
+      <tr><td>{{ r.codigo|tributo }}{% if r.porcentaje is not none %} {{ r.porcentaje|porcentaje }}{% endif %}</td><td class="valor">-{{ r.valor|pesos }}</td></tr>
+      {% endfor %}
+      {% if factura.redondeo %}<tr><td>Redondeo</td><td class="valor">{{ factura.redondeo|pesos }}</td></tr>{% endif %}
+      {% if factura.anticipo %}<tr><td>Anticipo</td><td class="valor">-{{ factura.anticipo|pesos }}</td></tr>{% endif %}
+    </tbody>
+    <tfoot><tr><td>Total a pagar</td><td class="valor">{{ factura.total_a_pagar|pesos }}</td></tr></tfoot>
+  </table>
+</div>
+<p><a href="/web/transacciones/{{ t.id }}/documento">Descargar el archivo original</a></p>
+{% elif error_factura %}
+<div class="aviso error"><p>{{ error_factura }}</p></div>
+<p><a href="/web/transacciones/{{ t.id }}/documento">Descargar el archivo original</a></p>
+{% else %}
+<p class="vacio">Esta transacción no tiene el documento original guardado.</p>
+{% endif %}

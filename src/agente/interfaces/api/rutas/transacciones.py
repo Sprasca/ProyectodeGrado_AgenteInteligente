@@ -1,6 +1,7 @@
 """Transacciones: consulta, documento original, trazabilidad (RF08) y resolución (RF05)."""
 
 import uuid
+from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
@@ -10,10 +11,12 @@ from fastapi.responses import Response
 
 from ....application import transacciones
 from ....domain.asiento import Partida
+from ....domain.documento import DocumentoOriginal
 from ....domain.enums import (
     EstadoTransaccion,
     TipoDocumento,
 )
+from ....domain.transacciones import CriteriosBusqueda
 from ..dependencias import (
     Autorizado,
     Repositorio,
@@ -32,8 +35,24 @@ _TIPO_MIME = {TipoDocumento.XML: "application/xml", TipoDocumento.PDF: "applicat
 
 
 @router.get("/transacciones", dependencies=[Autorizado])
-def listar_transacciones(repositorio: Repositorio, estado: EstadoTransaccion | None = None):
-    return jsonable_encoder(transacciones.listar_transacciones(repositorio, estado))
+def listar_transacciones(
+    repositorio: Repositorio,
+    estado: EstadoTransaccion | None = None,
+    desde: date | None = None,
+    hasta: date | None = None,
+    fecha_jornada: date | None = None,
+    cuenta: str | None = None,
+    adquirente: str | None = None,
+):
+    """
+    Filtros opcionales (RF08): estado, rango de fechas de la factura (desde, hasta, inclusive), jornada, cuenta
+    PUC (o su comienzo) de alguna partida y NIT del adquirente (o una parte). Rango al revés o cuenta que no es
+    un código PUC → 422.
+    """
+    if desde is None and hasta is None and fecha_jornada is None and cuenta is None and adquirente is None:
+        return jsonable_encoder(transacciones.listar_transacciones(repositorio, estado))
+    criterios = CriteriosBusqueda(desde, hasta, fecha_jornada, estado, cuenta, adquirente)
+    return jsonable_encoder(transacciones.buscar_transacciones(repositorio, criterios))
 
 
 @router.get("/transacciones/{id_transaccion}", dependencies=[Autorizado])
@@ -50,6 +69,11 @@ def documento_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio) -
     documento = transacciones.documento_original(repositorio, id_transaccion)
     if documento is None:
         raise HTTPException(404, f"La transacción {id_transaccion} no tiene documento original guardado.")
+    return respuesta_documento(documento)
+
+
+def respuesta_documento(documento: DocumentoOriginal) -> Response:
+    """El archivo para descargar, con su nombre y su SHA-256 (también la usa la interfaz web)."""
     ascii_seguro = documento.nombre_archivo.encode("ascii", "ignore").decode().replace('"', "") or "documento"
     disposicion = f"attachment; filename=\"{ascii_seguro}\"; filename*=UTF-8''{quote(documento.nombre_archivo)}"
     return Response(

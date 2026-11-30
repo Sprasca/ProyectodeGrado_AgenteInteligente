@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<h1>Usuarios</h1>
+<section class="tarjeta">
+  <h2>Nuevo usuario</h2>
+  <form method="post" action="/web/usuarios" hx-post="/web/usuarios" class="formulario en-linea">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Usuario <input name="nombre_usuario" autocomplete="off" required></label>
+    <label>Nombre completo <input name="nombre_completo" required></label>
+    <label>Contraseña (mínimo 8 caracteres) <input name="contrasena" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Rol
+      <select name="rol" required>
+        <option value="">Elija</option>
+        {% for r in roles %}<option value="{{ r }}">{{ r|etiqueta }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Correo (opcional) <input name="email" type="email"></label>
+    <button type="submit">Crear usuario</button>
+  </form>
+</section>
+<div class="tabla">
+  <table>
+    <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Correo</th><th>Estado</th><th>Creado</th></tr></thead>
+    <tbody>
+      {% for u in usuarios %}
+      <tr>
+        <td><a href="/web/usuarios/{{ u.id }}">{{ u.nombre_usuario }}</a></td>
+        <td>{{ u.nombre_completo }}</td>
+        <td>{{ u.rol|etiqueta }}</td>
+        <td>{{ u.email or "" }}</td>
+        <td>{% if u.activo %}Activo{% else %}<span class="etiqueta ANULADO">Inactivo</span>{% endif %}</td>
+        <td>{{ u.creado_en|fecha }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

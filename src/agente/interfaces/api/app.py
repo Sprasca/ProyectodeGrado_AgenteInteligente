@@ -1,18 +1,19 @@
-"""La aplicación FastAPI: ciclo de vida, CORS, manejo de errores y los routers de cada tema.
+"""La aplicación FastAPI: ciclo de vida, CORS, manejo de errores, los routers de cada tema y la interfaz web (/web).
 
 Se ejecuta con: uv run uvicorn agente.api.main:app --reload (agente.api.main la reexporta) o
 uv run uvicorn agente.interfaces.api.app:app --reload."""
 
-import inspect
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.routing import APIRoute
+from fastapi.responses import RedirectResponse
 
 from ...application.cola_llm import iniciar_trabajador
 from ...application.conocimiento import precalentar_en_segundo_plano
 from ...config import get_settings
+from ..enrutamiento import registrar_plano
+from ..web.app import web
 from .autenticacion import validar_secreto
 from .errores import registrar_manejadores
 from .rutas import autenticacion, catalogo, facturas, notificaciones, reportes, transacciones, usuarios
@@ -51,21 +52,17 @@ def salud() -> dict:
     return {"estado": "ok"}
 
 
-def _registrar_plano(app: FastAPI, router: APIRouter) -> None:
-    """
-    Registra cada ruta del router directamente en la aplicación, con los mismos parámetros con que se declaró.
-    Desde FastAPI 0.16x, include_router agrega el router como un solo elemento de app.routes; aquí cada ruta queda
-    en app.routes, que recorren la matriz de permisos (permisos.py) y sus pruebas.
-    """
-    parametros = inspect.signature(APIRouter.add_api_route).parameters
-    for ruta in router.routes:
-        assert isinstance(ruta, APIRoute), ruta
-        opciones = {
-            p: getattr(ruta, p) for p in parametros if p not in ("self", "path", "endpoint") and hasattr(ruta, p)
-        }
-        app.router.add_api_route(ruta.path, ruta.endpoint, **opciones)
-
-
 # Un router por tema (rutas/), en este orden.
 for _modulo in (autenticacion, facturas, transacciones, catalogo, reportes, notificaciones, usuarios):
-    _registrar_plano(app, _modulo.router)
+    registrar_plano(app, _modulo.router)
+
+# La interfaz web (Jinja2 y htmx) en /web, con los mismos casos de uso. No es parte de la API: no tiene rutas en
+# app.routes (la matriz de permisos de la API no cambia) ni aparece en /docs.
+app.mount("/web", web)
+
+
+def _a_la_web(_request) -> RedirectResponse:
+    return RedirectResponse("/web/", status_code=307)
+
+
+app.router.add_route("/", _a_la_web, include_in_schema=False)

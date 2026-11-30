@@ -1,0 +1,6 @@
+<div class="aviso {{ aviso[0] }}">
+  <p>{{ aviso[1] }}</p>
+  {% if detalles %}
+  <ul>{% for detalle in detalles %}<li>{{ detalle }}</li>{% endfor %}</ul>
+  {% endif %}
+</div>

@@ -50,7 +50,7 @@ class EstadoTransaccion(StrEnum):
 
 
 class Rol(StrEnum):
-    """Rol de un usuario; sus permisos se definen en agente.api.permisos."""
+    """Rol de un usuario; sus permisos se definen en agente.application.permisos."""
 
     CONTADOR = "CONTADOR"
     AUXILIAR = "AUXILIAR"

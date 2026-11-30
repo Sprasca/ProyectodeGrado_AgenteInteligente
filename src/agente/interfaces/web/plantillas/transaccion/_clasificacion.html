@@ -1,0 +1,40 @@
+<h2>Clasificación propuesta</h2>
+{% for l in t.detalle_lineas %}
+<div class="tarjeta">
+  <p><strong>{{ l.descripcion }}</strong></p>
+  <dl class="datos">
+    <dt>Resultado</dt><dd>{{ l.estado|etiqueta_linea }}</dd>
+    <dt>Cuenta de ingreso</dt><dd>{% if l.cuenta_ingreso %}{{ l.cuenta_ingreso }} {{ cuentas.get(l.cuenta_ingreso, "") }}{% else %}<span class="tenue">sin cuenta</span>{% endif %}</dd>
+    {% if l.regla %}<dt>Regla</dt><dd>{{ l.regla }}{% if l.palabras_encontradas %} (palabras: {{ l.palabras_encontradas|join(", ") }}){% endif %}</dd>{% endif %}
+    <dt>Confianza</dt><dd>{{ l.confianza|porcentaje(fraccion=true) }}</dd>
+  </dl>
+  {% if l.evidencia %}
+  {% set llm = l.evidencia.get("llm") or {} %}
+  {% if llm.get("justificacion") %}<p><strong>Justificación del modelo:</strong> {{ llm.get("justificacion") }}</p>{% endif %}
+  {% if l.evidencia.get("motivo") %}<p class="tenue">{{ l.evidencia.get("motivo") }}</p>{% endif %}
+  {% if l.evidencia.get("fragmentos") %}
+  <details>
+    <summary>Cuentas del PUC consultadas ({{ l.evidencia.get("fragmentos")|length }})</summary>
+    <ul>
+      {% for f in l.evidencia.get("fragmentos") %}
+      <li>{{ f.cuenta }} {{ cuentas.get(f.cuenta, "") }} · similitud {{ f.similitud|porcentaje(fraccion=true) }}{% if f.texto %}<br><span class="tenue">{{ f.texto }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</div>
+{% endfor %}
+
+<h3>Asiento contable</h3>
+{% if t.partidas %}
+{% include "transaccion/_asiento.html" %}
+{% else %}
+<p class="vacio">El agente no propuso un asiento: el contador debe registrarlo al corregir.</p>
+{% endif %}
+{% if t.asiento_propuesto is not none %}
+<details>
+  <summary>Asiento que propuso el agente (antes de la corrección del {{ t.corregido_en|fecha_hora }})</summary>
+  {% with partidas = t.asiento_propuesto %}{% include "transaccion/_asiento.html" %}{% endwith %}
+</details>
+{% endif %}

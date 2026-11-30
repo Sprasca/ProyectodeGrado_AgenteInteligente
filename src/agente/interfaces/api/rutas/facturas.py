@@ -1,11 +1,13 @@
-"""Carga manual de facturas (RF01: cuando la recepción automática no se produjo)."""
+"""Carga manual de facturas (RF01: cuando la recepción automática no se produjo) y la carpeta que vigila la
+recepción automática."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.encoders import jsonable_encoder
 
-from ....application.carpetas import carpeta_permitida
+from ....application import carpetas as carpetas_casos
+from ....application.carpetas import LimitesCarpetas, carpeta_permitida
 from ....application.clasificar_con_nlp import procesar_carpeta
 from ....application.registrar_documento import clasificar_documento, guardar_documento
 from ....config import get_settings
@@ -16,10 +18,13 @@ from ....domain.enums import (
 from ..dependencias import (
     Autorizado,
     Catalogo,
+    RepoCarpetaVigilada,
     Repositorio,
 )
 from ..esquemas import (
+    CarpetaVigiladaEntrada,
     SolicitudCarpeta,
+    carpeta_vigilada_respuesta,
 )
 from ..permisos import UsuarioAutorizado
 
@@ -79,3 +84,30 @@ def clasificar_carpeta(solicitud: SolicitudCarpeta, catalogo: Catalogo):
         return jsonable_encoder(resultados)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/recepcion/carpeta", dependencies=[Autorizado])
+def consultar_carpeta_vigilada(carpetas: RepoCarpetaVigilada):
+    """La carpeta que vigila la recepción automática (sin ninguna elegida, DIRECTORIO_ENTRADA) y la raíz permitida."""
+    limites = LimitesCarpetas.desde_settings(get_settings())
+    vigente = carpetas_casos.carpeta_vigilada(carpetas, limites)
+    return jsonable_encoder(carpeta_vigilada_respuesta(vigente) | {"raiz": str(limites.raiz.resolve())})
+
+
+@router.get("/recepcion/carpeta/historial", dependencies=[Autorizado])
+def historial_carpeta_vigilada(carpetas: RepoCarpetaVigilada):
+    """Todas las carpetas elegidas con quién y cuándo, de la más reciente a la más antigua."""
+    return jsonable_encoder([carpeta_vigilada_respuesta(c) for c in carpetas_casos.historial_carpetas(carpetas)])
+
+
+@router.put("/recepcion/carpeta")
+def cambiar_carpeta_vigilada(
+    entrada: CarpetaVigiladaEntrada, usuario: UsuarioAutorizado, carpetas: RepoCarpetaVigilada
+):
+    """
+    Solo el auxiliar. Una carpeta que exista dentro de RAIZ_CARPETAS_VIGILADAS y que no sea la de recibidos o no
+    recibidos (si no, 422). El vigilante la toma en su próxima revisión, sin reiniciarse.
+    """
+    limites = LimitesCarpetas.desde_settings(get_settings())
+    nueva = carpetas_casos.cambiar_carpeta_vigilada(carpetas, entrada.ruta, limites, usuario_id=usuario.id)
+    return jsonable_encoder(carpeta_vigilada_respuesta(nueva))

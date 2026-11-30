@@ -2,6 +2,9 @@
 
 Recepción automática de facturas (RF01): vigila DIRECTORIO_ENTRADA y procesa cada XML o PDF nuevo.
 
+La carpeta vigilada se elige en la interfaz web (Cargar facturas) y se guarda en la base: el proceso la consulta en
+cada revisión y cambia de carpeta sin reiniciarse. Sin ninguna elegida, vigila DIRECTORIO_ENTRADA.
+
 Cada factura pasa por el mismo flujo de la carga por la API (clasificación híbrida y persistencia),
 con canal "carpeta" y sin usuario. Los archivos procesados van a DIRECTORIO_RECIBIDOS y los que
 fallan a DIRECTORIO_NO_RECIBIDOS, con un <archivo>.motivo.json.
@@ -33,6 +36,7 @@ from ...application.cola_llm import iniciar_trabajador
 from ...application.conocimiento import IndexacionPeriodica, precalentar_en_segundo_plano
 from ...application.recepcion import ConfiguracionRecepcion, ReceptorFacturas
 from ...composicion import (
+    carpeta_a_vigilar_por_defecto,
     cierre_por_defecto,
     despachador_por_defecto,
     indexacion_por_defecto,
@@ -66,7 +70,7 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
     receptor = construir_receptor(usar_nlp=not args.sin_nlp)
 
     if args.una_vez:
-        vigilante = VigilanteEntrada(receptor, intervalo=args.intervalo)
+        vigilante = VigilanteEntrada(receptor, intervalo=args.intervalo, carpeta=carpeta_a_vigilar_por_defecto())
         vigilante.revisar()
         procesados = vigilante.atender_cola()
         logging.getLogger("agente.recepcion").info("Procesados %d archivos pendientes.", procesados)
@@ -93,7 +97,11 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
             "Notificaciones por correo activas (SMTP %s:%s).", settings.smtp_host, settings.smtp_puerto
         )
     vigilante = VigilanteEntrada(
-        receptor, intervalo=args.intervalo, tareas=tareas, notificaciones=notificaciones_por_defecto()
+        receptor,
+        intervalo=args.intervalo,
+        tareas=tareas,
+        notificaciones=notificaciones_por_defecto(),
+        carpeta=carpeta_a_vigilar_por_defecto(),
     )
     detener = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: detener.set())

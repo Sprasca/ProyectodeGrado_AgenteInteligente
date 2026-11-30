@@ -1,0 +1,21 @@
+<h2>Trazabilidad</h2>
+<div class="tabla">
+  <table>
+    <thead><tr><th>Fecha y hora</th><th>Hecho</th><th>Quién</th><th>Detalle</th></tr></thead>
+    <tbody>
+      {% for e in eventos %}
+      <tr>
+        <td>{{ e.fecha|fecha_hora }}</td>
+        <td>{{ e.tipo|etiqueta }}</td>
+        <td>{% if e.usuario_id is not none %}{{ nombres.get(e.usuario_id, "Usuario n.º " ~ e.usuario_id) }}{% else %}<span class="tenue">El sistema</span>{% endif %}</td>
+        <td>
+          {% if e.motivo %}{{ e.motivo }}{% endif %}
+          {% if e.tipo == "RECIBIDA" and e.despues and e.despues.get("canal") %}{{ e.despues.get("canal")|etiqueta_canal }}{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="vacio">Sin eventos.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

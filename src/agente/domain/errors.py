@@ -92,6 +92,13 @@ class RutaNoPermitidaError(ErrorDeDominio):
     """La carpeta pedida está fuera de DIRECTORIO_ENTRADA."""
 
 
+class CarpetaInvalidaError(DatosInvalidosError):
+    """
+    La carpeta elegida para la recepción automática no se puede vigilar: no existe, está fuera de
+    RAIZ_CARPETAS_VIGILADAS o es (o está dentro de) la de recibidos o la de no recibidos.
+    """
+
+
 class DocumentoInvalidoError(ErrorDeDominio):
     """El archivo no es un XML o PDF de factura completo y legible (no se reintenta)."""
 

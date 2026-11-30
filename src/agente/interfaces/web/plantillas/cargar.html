@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block titulo %}Cargar facturas{% endblock %}
+{% block contenido %}
+<h1>Cargar facturas</h1>
+
+<section class="tarjeta" id="recepcion-automatica">
+  <h2>Carpeta de la recepción automática</h2>
+  <p>La recepción automática toma las facturas que lleguen a <strong class="ruta">{{ vigilada.ruta }}</strong>.</p>
+  <p class="tenue">
+    {% if vigilada.actualizado_en %}La eligió {{ nombres.get(vigilada.actualizado_por, "Usuario n.º " ~ vigilada.actualizado_por) }} el {{ vigilada.actualizado_en|fecha_hora }}.{% else %}Es la de la configuración del servidor (DIRECTORIO_ENTRADA).{% endif %}
+    Las facturas procesadas siguen yendo a {{ recibidos[0] }} y las que fallan a {{ recibidos[1] }}.
+  </p>
+
+  <div id="explorador">
+    <h3>Elegir otra carpeta</h3>
+    <p class="tenue">Solo carpetas dentro de <span class="ruta">{{ raiz }}</span>. El vigilante cambia a la nueva carpeta en su próxima revisión (unos segundos), sin reiniciarse.</p>
+    {% if error_explorar %}<div class="aviso error"><p>{{ error_explorar }}</p></div>{% endif %}
+    {% if exploracion %}
+    <p>Carpeta abierta: <strong class="ruta">{{ exploracion.carpeta }}</strong>{% if es_la_vigilada %} <span class="etiqueta APROBADA_CONTADOR">Es la vigilada</span>{% endif %}</p>
+    <ul class="carpetas">
+      {% if exploracion.padre is not none %}
+      <li><a href="/web/cargar?explorar={{ exploracion.padre|urlencode }}" hx-get="/web/cargar?explorar={{ exploracion.padre|urlencode }}" hx-select="#explorador" hx-target="#explorador" hx-swap="outerHTML">↑ Subir un nivel</a></li>
+      {% endif %}
+      {% for c in exploracion.subcarpetas %}
+      <li><a href="/web/cargar?explorar={{ c.relativa|urlencode }}" hx-get="/web/cargar?explorar={{ c.relativa|urlencode }}" hx-select="#explorador" hx-target="#explorador" hx-swap="outerHTML">{{ c.nombre }}/</a></li>
+      {% else %}
+      <li class="vacio">No tiene subcarpetas.{% if exploracion.padre is none %} Para elegir carpetas fuera de esta, el administrador del servidor configura RAIZ_CARPETAS_VIGILADAS.{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if exploracion.recortada %}<p class="tenue">Se muestran las primeras {{ maximo_subcarpetas }} subcarpetas.</p>{% endif %}
+    <form method="post" action="/web/cargar/carpeta" hx-post="/web/cargar/carpeta"
+          hx-confirm="¿Vigilar la carpeta {{ exploracion.carpeta }}? Las facturas que lleguen a la carpeta anterior dejarán de recibirse automáticamente.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="ruta" value="{{ exploracion.relativa }}">
+      <button type="submit"{% if es_la_vigilada %} disabled{% endif %}>Vigilar esta carpeta</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if historial_carpetas %}
+  <details>
+    <summary>Historial de la carpeta vigilada</summary>
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Desde</th><th>Carpeta</th><th>Quién la eligió</th></tr></thead>
+        <tbody>
+          {% for h in historial_carpetas %}
+          <tr>
+            <td>{{ h.actualizado_en|fecha_hora }}</td>
+            <td class="ruta">{{ h.ruta }}</td>
+            <td>{{ nombres.get(h.actualizado_por, "Usuario n.º " ~ h.actualizado_por) if h.actualizado_por is not none else "" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</section>
+
+<h2>Cargar a mano</h2>
+<p class="tenue">Para las facturas que no llegaron por la recepción automática. Archivos XML de la factura electrónica (o PDF, que siempre queda para revisión del contador).</p>
+<form method="post" action="/web/cargar" enctype="multipart/form-data" class="formulario tarjeta"
+      hx-post="/web/cargar" hx-encoding="multipart/form-data" hx-select="#resultados" hx-target="#resultados" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Facturas (.xml o .pdf) <input type="file" name="archivos" accept=".xml,.pdf" multiple required></label>
+  <div class="acciones"><button type="submit">Cargar y clasificar</button><span class="indicador">Procesando…</span></div>
+</form>
+<div id="resultados">
+  {% if resultados is not none %}
+  <h2>Resultado</h2>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Archivo</th><th>Factura</th><th>Resultado</th><th class="valor">Total</th></tr></thead>
+      <tbody>
+        {% for r in resultados %}
+        <tr>
+          <td>{{ r.archivo }}</td>
+          <td>{{ r.numero }}</td>
+          <td>{% if r.error %}<span class="etiqueta RECHAZADA">No se registró</span> {{ r.error }}{% else %}<span class="etiqueta {{ r.estado }}">{{ r.estado|etiqueta }}</span>{% endif %}</td>
+          <td class="valor">{{ r.valor|pesos }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="vacio">No se seleccionó ningún archivo.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

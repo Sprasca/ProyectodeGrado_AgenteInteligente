@@ -14,6 +14,8 @@ os.environ["FUENTE_CATALOGO"] = "csv"
 os.environ["JWT_SECRETO"] = "secreto-solo-para-pruebas-0123456789-abcdefghijklmnop"
 os.environ["JWT_MINUTOS"] = "60"
 os.environ["CORS_ORIGENES"] = "http://permitido.test"
+# El cliente de pruebas habla http: sin esto no enviaría la cookie de sesión de la web (Secure).
+os.environ["SESION_WEB_COOKIE_SEGURA"] = "false"
 # Nunca cargar (ni descargar) el modelo de embeddings real en las pruebas.
 os.environ["PRECALENTAR_EMBEDDINGS"] = "false"
 os.environ["COLA_LLM_TRABAJADOR"] = "false"  # ninguna prueba arranca el trabajador de la cola por su cuenta

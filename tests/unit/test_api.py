@@ -177,6 +177,30 @@ def test_listar_todas_y_filtrar_por_estado(cliente, repo, catalogo):
     assert [t["id"] for t in alerta.json()] == [str(id_alerta)]
 
 
+def test_listar_con_los_filtros_de_rf08(cliente, repo, catalogo):
+    id_ok = repo.guardar(resultado_aprobado(catalogo, "FV-A"))
+    id_sin_asiento = repo.guardar(resultado_alerta_sin_asiento(catalogo, "FV-B"))
+    nit = repo.obtener(id_ok).nit_adquirente
+    fecha = repo.obtener(id_ok).fecha.isoformat()
+
+    def ids(**params):
+        r = cliente.get("/transacciones", params=params, headers=CONTADOR)
+        assert r.status_code == 200, r.text
+        return {t["id"] for t in r.json()}
+
+    assert ids(adquirente=nit[:4]) == {str(id_ok), str(id_sin_asiento)}
+    assert ids(cuenta="4135") == {str(id_ok)}  # la que no tiene asiento no tiene partidas
+    assert ids(desde=fecha, hasta=fecha, estado="EN_ALERTA") == {str(id_sin_asiento)}
+    assert ids(desde="2099-01-01") == set()
+    assert ids(fecha_jornada=repo.obtener(id_ok).fecha_jornada.isoformat()) == {str(id_ok), str(id_sin_asiento)}
+
+
+@pytest.mark.parametrize("params", [{"desde": "2025-05-01", "hasta": "2025-04-01"}, {"cuenta": "41x"}])
+def test_listar_con_filtros_invalidos_422(cliente, params):
+    r = cliente.get("/transacciones", params=params, headers=CONTADOR)
+    assert r.status_code == 422 and r.json()["errores"]
+
+
 def test_listar_estado_desconocido_422(cliente):
     assert cliente.get("/transacciones", params={"estado": "INVENTADO"}, headers=CONTADOR).status_code == 422
 

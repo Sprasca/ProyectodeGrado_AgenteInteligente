@@ -26,7 +26,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -123,6 +123,10 @@ class ReceptorFacturas:
         self._consultar_registro = consultar_registro
         self._dormir = dormir
         self._ahora = ahora
+
+    def cambiar_entrada(self, entrada: Path) -> None:
+        """Otra carpeta de entrada (la eligió el auxiliar); recibidos y no recibidos no cambian."""
+        self.configuracion = replace(self.configuracion, entrada=entrada)
 
     # --- qué archivos se reciben ---------------------------------------------------------------
 

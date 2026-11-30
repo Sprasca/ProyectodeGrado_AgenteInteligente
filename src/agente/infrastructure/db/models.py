@@ -360,6 +360,22 @@ class HorarioJornadaModel(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class CarpetaVigiladaModel(Base):
+    """
+    La carpeta que vigila la recepción automática (RF01), elegida en la interfaz web. Solo se agregan filas: la
+    vigente es la de mayor id y las anteriores registran quién la cambió y cuándo. Sin filas: DIRECTORIO_ENTRADA.
+    """
+
+    __tablename__ = "carpeta_vigilada"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ruta: Mapped[str] = mapped_column(Text)
+    usuario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuario.id", name="fk_carpeta_vigilada_usuario"), nullable=True
+    )
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 _TIPOS_NOTIFICACION = (
     "tipo IN ('TRANSACCION_EN_ALERTA', 'CONSOLIDACION_BLOQUEADA', 'REPORTE_DISPONIBLE', 'FACTURA_DUPLICADA', "
     "'DESCUADRE', 'EXPORTACION_FALLIDA', 'JORNADA_SIN_CIERRE', 'ARCHIVO_NO_RECIBIDO', 'DIRECTORIO_NO_DISPONIBLE', "

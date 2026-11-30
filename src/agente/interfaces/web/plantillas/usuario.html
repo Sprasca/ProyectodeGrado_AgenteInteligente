@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Usuario {{ u.nombre_usuario }}{% endblock %}
+{% block contenido %}
+<p><a href="/web/usuarios">← Usuarios</a></p>
+<h1>{{ u.nombre_usuario }}{% if not u.activo %} <span class="etiqueta ANULADO">Inactivo</span>{% endif %}</h1>
+<section class="tarjeta">
+  <form method="post" action="/web/usuarios/{{ u.id }}" hx-post="/web/usuarios/{{ u.id }}" class="formulario">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Nombre completo <input name="nombre_completo" value="{{ u.nombre_completo }}" required></label>
+    <label>Correo (vacío para quitarlo) <input name="email" type="email" value="{{ u.email or "" }}"></label>
+    <label>Rol
+      <select name="rol">
+        {% for r in roles %}<option value="{{ r }}"{% if u.rol == r %} selected{% endif %}>{{ r|etiqueta }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Estado
+      <select name="activo">
+        <option value="true"{% if u.activo %} selected{% endif %}>Activo</option>
+        <option value="false"{% if not u.activo %} selected{% endif %}>Inactivo (no puede entrar; su sesión se cierra)</option>
+      </select>
+    </label>
+    <div class="acciones"><button type="submit">Guardar los cambios</button></div>
+  </form>
+</section>
+{% endblock %}

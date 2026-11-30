@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Agente PUC{% endblock %} · Agente PUC</title>
+  {# Sin eval ni scripts en línea (la política de contenido los bloquea). Los errores 4xx/5xx también se muestran
+     (en #mensajes o junto al formulario), pero cuentan como error: el borrador de lo escrito no se borra. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "historyCacheSize": 0, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
+  <link rel="stylesheet" href="/web/estatico/estilos.css">
+  <script src="/web/estatico/htmx-{{ version_htmx }}.min.js" defer></script>
+  <script src="/web/estatico/pesos.js" defer></script>
+  <script src="/web/estatico/app.js" defer></script>
+</head>
+<body{% if usuario %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}' data-csrf="{{ csrf }}" data-renovar-ms="{{ renovar_ms }}"{% endif %}>
+  <header class="barra">
+    <a class="marca" href="/web/">Agente PUC</a>
+    {% if usuario %}
+    <nav aria-label="Menú principal">
+      {% for entrada in menu %}
+      <a href="/web{{ entrada.ruta }}"{% if ruta_actual.startswith('/web' ~ entrada.ruta) %} aria-current="page"{% endif %}>{{ entrada.etiqueta }}</a>
+      {% endfor %}
+    </nav>
+    <div class="usuario">
+      {% if puede(Permiso.LEER_NOTIFICACIONES) %}
+      {# Se actualiza solo (sin renovar la sesión) y en cuanto cambia la bandeja. #}
+      <span id="contador-notificaciones" data-sondeo hx-get="/web/bandeja/no-leidas" hx-headers='{"X-Sondeo": "1"}'
+            hx-trigger="load, every {{ intervalo }}s, refrescar, notificaciones-cambiaron from:body"></span>
+      {% endif %}
+      <span>{{ usuario.nombre_completo }} · {{ usuario.rol|etiqueta }}</span>
+      <form method="post" action="/web/salir">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="enlace">Salir</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+  <main>
+    <div id="mensajes" role="status" aria-live="polite">{% if aviso %}{% include "_aviso.html" %}{% endif %}</div>
+    {% block contenido %}{% endblock %}
+  </main>
+</body>
+</html>

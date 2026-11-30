@@ -17,6 +17,7 @@ from ...domain.enums import (
     TipoEvento,
 )
 from ...domain.resultado import ResultadoClasificacion
+from ...domain.transacciones import CriteriosBusqueda
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,10 @@ class RepositorioTransacciones(Protocol):
     def obtener(self, id_transaccion: uuid.UUID) -> TransaccionRegistrada | None: ...
 
     def listar(self, estado: EstadoTransaccion | None = None) -> list[TransaccionRegistrada]: ...
+
+    def buscar(self, criterios: CriteriosBusqueda, limite: int | None = None) -> list[TransaccionRegistrada]:
+        """Las que cumplen todos los criterios (RF08), en el orden de listar(); a lo sumo `limite`."""
+        ...
 
     def aprobar(
         self, id_transaccion: uuid.UUID, *, usuario_id: int | None = None, motivo: str | None = None
