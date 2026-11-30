@@ -495,6 +495,29 @@ label.zona-archivos input[type="file"]:hover { border-color: var(--marca-600); b
 details.historial { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--borde-suave); }
 details.historial .tabla { margin: 0; }
 
+/* Notificaciones */
+.filtros { margin: 0 0 14px; padding: 10px 14px; background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-tarjeta); align-items: center; }
+.filtros label { font-weight: 500; }
+table.bandeja td { vertical-align: top; }
+table.bandeja td.fecha { white-space: nowrap; color: var(--texto-2); }
+table.bandeja .clase { display: block; margin-top: 4px; }
+table.bandeja td.mensaje { min-width: 280px; }
+table.bandeja .enlaces { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 13px; }
+table.bandeja .enlaces:empty { display: none; }
+table.bandeja .enlaces a { font-weight: 600; text-decoration: none; }
+table.bandeja .enlaces a:hover { text-decoration: underline; }
+table.bandeja td.estado .sub { display: block; margin-top: 4px; }
+table.bandeja td.accion { width: 1%; }
+table.bandeja td.accion .acciones { flex-wrap: nowrap; justify-content: flex-end; }
+tr.no-leida td.mensaje .texto { color: var(--texto); }
+.estado-notificacion { font-size: 13px; color: var(--texto-2); font-weight: 500; }
+.estado-notificacion.pendiente { color: var(--alerta); font-weight: 600; }
+.estado-notificacion.atendida { color: var(--ok); }
+strong.sin-leer {
+  display: block; width: fit-content; margin-top: 6px; padding: 1px 8px; border-radius: 999px;
+  background: var(--info-bg); color: var(--info); font-size: 11.5px;
+}
+
 /* Alertas */
 table.alertas td { vertical-align: middle; }
 table.alertas td.motivo-alerta { min-width: 260px; }
