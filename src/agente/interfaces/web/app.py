@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from ..enrutamiento import registrar_plano
 from .errores import registrar_manejadores
 from .plantillas import DIRECTORIO
+from .rutas import auditoria as rutas_auditoria
 from .rutas import bandeja as rutas_bandeja
 from .rutas import cargar as rutas_cargar
 from .rutas import jornada as rutas_jornada
@@ -59,6 +60,7 @@ RUTAS = (
     rutas_transacciones,
     rutas_revision,
     rutas_reportes,
+    rutas_auditoria,
 )
 for _modulo in RUTAS:
     registrar_plano(web, _modulo.router)

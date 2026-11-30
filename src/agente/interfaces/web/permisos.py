@@ -52,6 +52,8 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     ("GET", "/reportes/{id_reporte}/xml"): Permiso.LEER,
     ("POST", "/reportes/{id_reporte}/exportar"): Permiso.EXPORTAR_REPORTES,
     ("POST", "/reportes/{id_reporte}/anular"): Permiso.ANULAR_REPORTES,
+    # Auditoría (RF08): es lectura, como GET /transacciones en la API (el contador y el auxiliar).
+    ("GET", "/auditoria"): Permiso.LEER,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -71,6 +73,7 @@ MENU: tuple[EntradaMenu, ...] = (
     EntradaMenu("Cargar facturas", "/cargar", Permiso.CARGAR_FACTURAS),
     EntradaMenu("Transacciones del día", "/transacciones", Permiso.LEER),
     EntradaMenu("Reportes", "/reportes", Permiso.LEER),
+    EntradaMenu("Auditoría", "/auditoria", Permiso.LEER),
     EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),
 )
 
