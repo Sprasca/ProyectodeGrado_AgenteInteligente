@@ -5,6 +5,8 @@ agente.interfaces.web.permisos: si alguien cambia un permiso en el código sin c
 Sin sesión, toda pantalla lleva al inicio de sesión (el equivalente del 401 de la API).
 """
 
+import re
+
 import pytest
 from autenticacion_pruebas import ruta_concreta
 from fastapi.routing import APIRoute
@@ -68,6 +70,27 @@ ESPERADO: dict[tuple[str, str], set[Rol]] = {
     # Horario: lo consultan el contador y el auxiliar; solo el contador lo cambia.
     ("GET", "/horario"): {C, A},
     ("POST", "/horario"): {C},
+    # Usuarios: solo el ADMIN.
+    ("GET", "/usuarios"): {ADM},
+    ("POST", "/usuarios"): {ADM},
+    ("GET", "/usuarios/{id_usuario}"): {ADM},
+    ("POST", "/usuarios/{id_usuario}"): {ADM},
+}
+
+# Lo que ve cada rol en el menú, en orden (escrito a partir de la especificación, como ESPERADO).
+MENU_ESPERADO: dict[Rol, list[str]] = {
+    C: [
+        "/alertas",
+        "/jornada",
+        "/transacciones",
+        "/reportes",
+        "/auditoria",
+        "/reglas",
+        "/horario",
+        "/bandeja",
+    ],
+    A: ["/jornada", "/cargar", "/transacciones", "/reportes", "/auditoria", "/reglas", "/bandeja"],
+    ADM: ["/usuarios", "/bandeja"],
 }
 
 
@@ -91,6 +114,16 @@ def test_matriz_de_permisos_web(entorno_web, rol, metodo, ruta):
     else:
         assert r.status_code == 403, f"{rol} NO debería poder {metodo} {ruta}: {r.status_code}"
         assert "no tiene permiso" in r.text
+
+
+@pytest.mark.parametrize("rol", list(Rol))
+def test_el_menu_de_cada_rol(entorno_web, rol):
+    sesion_web(entorno_web.cliente, rol)
+    pagina = entorno_web.cliente.get("/web/").text
+    menu = pagina[pagina.index('<nav aria-label="Menú principal">') : pagina.index("</nav>")]
+    assert re.findall(r'href="/web(/[a-z]+)"', menu) == MENU_ESPERADO[rol]
+    for ruta in MENU_ESPERADO[rol]:  # cada entrada del menú se puede abrir
+        assert entorno_web.cliente.get(f"/web{ruta}").status_code == 200, ruta
 
 
 @pytest.mark.parametrize(("metodo", "ruta"), sorted(ESPERADO))

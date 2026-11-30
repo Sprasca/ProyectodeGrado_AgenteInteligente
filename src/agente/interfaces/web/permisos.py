@@ -67,6 +67,11 @@ PERMISO_POR_PANTALLA: dict[tuple[str, str], Permiso | None] = {
     # Horario de la jornada: lo consultan el contador y el auxiliar; solo el contador lo cambia.
     ("GET", "/horario"): Permiso.LEER,
     ("POST", "/horario"): Permiso.CONFIGURAR_JORNADA,
+    # Usuarios: solo el ADMIN.
+    ("GET", "/usuarios"): Permiso.ADMINISTRAR_USUARIOS,
+    ("POST", "/usuarios"): Permiso.ADMINISTRAR_USUARIOS,
+    ("GET", "/usuarios/{id_usuario}"): Permiso.ADMINISTRAR_USUARIOS,
+    ("POST", "/usuarios/{id_usuario}"): Permiso.ADMINISTRAR_USUARIOS,
 }
 
 # Sin sesión: el formulario de entrada.
@@ -89,6 +94,7 @@ MENU: tuple[EntradaMenu, ...] = (
     EntradaMenu("Auditoría", "/auditoria", Permiso.LEER),
     EntradaMenu("Reglas y cuentas", "/reglas", Permiso.LEER),
     EntradaMenu("Horario", "/horario", Permiso.CONFIGURAR_JORNADA),
+    EntradaMenu("Usuarios", "/usuarios", Permiso.ADMINISTRAR_USUARIOS),
     EntradaMenu("Notificaciones", "/bandeja", Permiso.LEER_NOTIFICACIONES),
 )
 

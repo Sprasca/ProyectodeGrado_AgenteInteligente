@@ -31,6 +31,11 @@ def listar_usuarios(repositorio: RepositorioUsuarios) -> list[Usuario]:
     return repositorio.listar()
 
 
+def obtener_usuario(repositorio: RepositorioUsuarios, id_usuario: int) -> Usuario | None:
+    """El usuario, activo o no (para administrarlo)."""
+    return repositorio.obtener(id_usuario)
+
+
 def crear_usuario(
     repositorio: RepositorioUsuarios,
     nombre_usuario: str,
