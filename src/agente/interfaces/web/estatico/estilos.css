@@ -512,6 +512,10 @@ table.bandeja td.estado .sub { display: block; margin-top: 4px; }
 table.bandeja td.accion { width: 1%; }
 table.bandeja td.accion .acciones { flex-wrap: nowrap; justify-content: flex-end; }
 tr.no-leida td.mensaje .texto { color: var(--texto); }
+table.bandeja .partes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-weight: 400; }
+table.bandeja .partes dt { color: var(--texto-2); font-size: 12.5px; padding-top: 1px; }
+table.bandeja .partes dd { margin: 0; }
+table.bandeja .partes ul { margin: 0; padding-left: 16px; }
 .estado-notificacion { font-size: 13px; color: var(--texto-2); font-weight: 500; }
 .estado-notificacion.pendiente { color: var(--alerta); font-weight: 600; }
 .estado-notificacion.atendida { color: var(--ok); }

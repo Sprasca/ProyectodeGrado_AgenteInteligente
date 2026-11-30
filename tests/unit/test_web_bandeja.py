@@ -1,5 +1,6 @@
 """Interfaz web: bandeja de notificaciones (RF04) y contador de no leídas del encabezado."""
 
+from autenticacion_pruebas import USUARIOS
 from web_pruebas import htmx, sesion_web
 
 from agente.domain.enums import Rol, TipoNotificacion
@@ -110,3 +111,38 @@ def test_menu_por_rol(entorno_web):
     for rol in (C, A, ADM):
         sesion_web(entorno_web.cliente, rol)
         assert 'href="/web/bandeja"' in entorno_web.cliente.get("/web/").text
+
+
+# --- la notificación de alerta, por partes ------------------------------------------------------------------
+
+
+def _datos_de_alerta(**evidencia):
+    return {
+        "numero_factura": "FV-PP1",
+        "descripcion_venta": ["Servicio de grúa"],
+        "motivos": ["Línea 1: falta validar la sugerencia."],
+        "valor_total": "416500",
+        "nit_adquirente": "900123456",
+        "evidencia": [{"id_linea": "1", "cuenta_sugerida": "421505", **evidencia}],
+    }
+
+
+def test_la_alerta_se_muestra_por_partes_con_la_cuenta_y_cifras_con_coma(entorno_web):
+    datos = _datos_de_alerta(nombre_cuenta_sugerida="Servicio de transporte", similitud=0.5853, confianza="0.850")
+    entorno_web.notificaciones.registrar(Causa(T.TRANSACCION_EN_ALERTA, "transaccion:pp1", "mensaje guardado", datos))
+    sesion_web(entorno_web.cliente, C)
+    pagina = entorno_web.cliente.get("/web/bandeja").text
+    assert "La factura FV-PP1 quedó en alerta." in pagina and "Servicio de grúa" in pagina
+    assert "Línea 1: falta validar la sugerencia." in pagina
+    assert "421505</span> · Servicio de transporte" in pagina and "(similitud 0,59, confianza 0,85)" in pagina
+    assert "0.5853" not in pagina and "mensaje guardado" not in pagina
+
+
+def test_una_alerta_anterior_sin_nombre_muestra_el_codigo_y_conserva_su_mensaje(entorno_web):
+    datos = _datos_de_alerta(similitud="0.5853", confianza=None)
+    entorno_web.notificaciones.registrar(Causa(T.TRANSACCION_EN_ALERTA, "transaccion:pp2", "texto original", datos))
+    sesion_web(entorno_web.cliente, C)
+    pagina = entorno_web.cliente.get("/web/bandeja").text
+    assert "421505</span> <span" in pagina and "(similitud 0,59, confianza descartada)" in pagina
+    (guardada,) = [n for n in entorno_web.notificaciones.listar(USUARIOS[C].id) if n.datos.get("numero_factura")]
+    assert guardada.mensaje == "texto original"  # la base no se reescribe
