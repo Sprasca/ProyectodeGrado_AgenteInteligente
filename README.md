@@ -26,6 +26,7 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
 | Interfaz web por rol (Jinja2 y htmx) en `/web`: alertas y revisión en tres pasos, factura legible, cuadre en pantalla, jornada, carga de facturas, reportes, auditoría (RF08), reglas, horario, usuarios y bandeja (ver *Interfaz web*) | Listo, con pruebas |
 | Arquitectura limpia: puertos de la aplicación, raíz de composición, API por routers, vigilante como adaptador de entrada y reglas de dependencia verificadas con import-linter (ver *Arquitectura*) | Listo, con las mismas pruebas de antes |
+| Prueba de carga (`scripts/prueba_carga.py`): N facturas a la vez por la API y la carpeta, con un LLM falso o Groq real, sobre una base temporal (ver *Prueba de carga*) | Listo, con pruebas unitarias y de integración; medida |
 | Despliegue con Docker: una imagen para la API, el vigilante y la migración, `docker-compose.yml` con la base, la migración, la API (con healthcheck) y el vigilante, y la carpeta de facturas montada (ver *Instalación con Docker en Windows*) | Listo, verificado desde cero; la imagen se construye en el CI |
 | Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
@@ -716,6 +717,86 @@ Al crear o editar una regla:
 - Las palabras clave se guardan normalizadas (minúsculas, sin tildes) y sin repetidos.
 - **422** con la lista `errores` si el código está vacío o repetido, no hay palabras clave, o la cuenta no existe o no es de clase 4 con naturaleza CREDITO.
 - **409** con la lista `advertencias` si alguna palabra clave ya está en **otra regla activa que apunta a una cuenta distinta** (y con cuál choca). En ese caso **no se guarda**; para guardarla de todas formas repita la solicitud con `confirmar=true`, y las advertencias quedan en el historial.
+
+## Prueba de carga (Fase 8)
+El manual pide (2.3.4, p. 32) clasificar cada transacción en **menos de 3 s**, "medido desde la recepción de la
+factura hasta la emisión de la clasificación propuesta", y soportar el volumen diario de una MiPyme del Grupo 2
+("decenas a cientos de transacciones/día") sin pasar de ese umbral. [scripts/prueba_carga.py](scripts/prueba_carga.py)
+envía N facturas **a la vez**, la mitad por la API y la otra mitad copiándolas a la carpeta vigilada, y mide:
+
+- **Procesamiento** (`duracion_clasificacion_ms`): el criterio de 3 s que ya aplica el sistema (ver *Clasificación
+  inteligente*, Tiempo): de la factura leída a la clasificación propuesta, sin la espera en la cola del LLM.
+- **Tiempo en cola** (`duracion_cola_ms`): lo que esperó una factura con LLM su turno en la cola.
+- **Punta a punta**: desde el envío (la subida HTTP o el archivo en la carpeta) hasta el evento `CLASIFICADA`. Incluye
+  la subida, la espera de estabilidad de la carpeta (`RECEPCION_ESPERA_ESTABILIDAD`, 1 s), la recepción, que procesa
+  los archivos de la carpeta de a uno, y la cola del LLM.
+- **Facturas por minuto**: las clasificadas, entre el primer envío y la última clasificación; los **errores** (HTTP,
+  archivos en `no_recibidos/`, facturas sin registrar o sin clasificar) y las que salieron de la cola sin sugerencia.
+
+Corre sobre una **base temporal** (como `medir_clasificacion.py --cola`), migrada, sembrada e indexada con el modelo de
+embeddings real, que se borra al terminar: la base de trabajo no se toca. Dentro del mismo proceso arranca la API real
+(uvicorn en un puerto libre), el vigilante real sobre una carpeta temporal y un trabajador de la cola del LLM, todo a
+través de la composición. Las facturas se generan desde `facturas/factura_comercio_contado.xml`, todas distintas
+(número, adquirente, valor e IVA, descripción): las de "solo reglas" llevan una palabra clave de una regla activa; las
+del LLM, una descripción que ninguna regla reconoce. Dos modos de LLM:
+
+- **Falso** (`--llm falso`, por defecto): responde la cuenta más parecida de las recuperadas después de `--latencia`
+  segundos (1,1 s por defecto: el promedio medido con Groq en la Fase 6A). Mide la capacidad del sistema sin el límite
+  del proveedor.
+- **Groq real** (`--llm groq`): mide el sistema completo con el plan actual. Gasta tokens de `GROQ_API_KEY`.
+
+```bash
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0              # solo reglas
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0.3            # mezcladas, LLM falso de 1,1 s
+uv run python scripts/prueba_carga.py --n 300 --fraccion-llm 0.3
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0.3 --llm groq # Groq real
+```
+Requisitos: la base levantada (`docker compose up -d db`), las dependencias de desarrollo (`uv sync`: usa httpx), el
+modelo de embeddings descargado (`.cache/fastembed`) y,
+para `--llm groq`, `GROQ_API_KEY`. Las pruebas automáticas del script (`tests/unit/test_prueba_carga.py` y
+`tests/integracion/test_prueba_carga.py`) usan embeddings falsos y el LLM falso: nunca descargan el modelo ni llaman a
+Groq.
+
+### Resultados (30 de noviembre de 2026)
+En el equipo de desarrollo (Windows 11, la base en Docker Desktop, la API y el vigilante con `uv run`), con
+`RECEPCION_ESPERA_ESTABILIDAD=1`, el vigilante revisando cada 5 s y la mitad de las facturas por cada canal. **Qué
+escenario se midió con qué modo:**
+
+| Escenario | Modo del LLM | Clasificadas | Facturas por minuto | Errores | Procesamiento: promedio / p95 / máximo | Más de 3 s (procesamiento) | Punta a punta: promedio / p95 / máximo | Más de 3 s (punta a punta) |
+|---|---|---:|---:|---:|---|---:|---|---:|
+| 100 solo reglas | Ninguno (no consulta al LLM: vale para los dos modos) | 100 de 100 | 112 | 0 | 0,28 / 0,71 / 0,91 s | 0 | 14,69 / 48,33 / 53,57 s | 49 |
+| 100 mezcladas (30 % con LLM) | LLM falso de 1,1 s | 100 de 100 | 111 | 0 | 0,45 / 1,16 / 1,17 s | 0 | 17,07 / 50,45 / 54,02 s | 64 |
+| 300 mezcladas (30 % con LLM) | LLM falso de 1,1 s | 300 de 300 | 113 | 0 | 0,39 / 1,15 / 1,23 s | 0 | 47,60 / 144,36 / 159,88 s | 203 |
+| 100 mezcladas (30 % con LLM) | Groq real (`openai/gpt-oss-20b`, plan gratuito) | 100 de 100 | 36 | 0 | 0,49 / 1,55 / 2,13 s | 0 | 30,18 / 129,93 / 164,49 s | 64 |
+
+El escenario de 300 mezcladas no se corrió con Groq real: no aporta información nueva (el plan gratuito atiende unas
+11 facturas con LLM por minuto, Fase 6A) y gasta el límite diario de tokens de la clave.
+
+Por canal y por tipo de factura (punta a punta, promedio / máximo):
+
+| Escenario | Por la API | Por la carpeta | Solo reglas | Con LLM | Tiempo en cola del LLM (promedio / máximo) |
+|---|---|---|---|---|---|
+| 100 solo reglas | 1,56 / 1,82 s | 27,82 / 53,57 s | 14,69 / 53,57 s | - | - |
+| 100 mezcladas, LLM falso | 4,35 / 20,21 s | 29,79 / 54,02 s | 13,72 / 54,02 s | 24,88 / 53,93 s | 6,92 / 17,73 s |
+| 300 mezcladas, LLM falso | 10,42 / 55,66 s | 84,77 / 159,88 s | 40,28 / 156,78 s | 64,68 / 159,88 s | 19,98 / 51,47 s |
+| 100 mezcladas, Groq real | 6,59 / 54,70 s | 53,76 / 164,49 s | 14,54 / 51,99 s | 66,65 / 164,49 s | 51,12 / 108,90 s |
+
+**Lectura.**
+- **El procesamiento cumple los 3 s en todos los escenarios**, también con 300 facturas a la vez y con Groq real
+  (máximo 2,13 s). Es el criterio que ya implementaba el sistema: sin la espera en la cola.
+- **El volumen de una MiPyme del Grupo 2 se atiende sin errores**: 300 facturas a la vez (más que un día típico, que
+  llega repartido) quedaron clasificadas en 2 min 40 s, ninguna se perdió ni salió de la cola por sus límites. Con
+  Groq real, 1 de las 30 facturas con LLM quedó en alerta sin sugerencia (no por la cola: en el log no hubo avisos de
+  la cola; el informe del script ahora dice el motivo de cada una).
+- **De punta a punta, con todas llegando en el mismo instante, sí se pasa de 3 s.** Por la API, las facturas solo con
+  reglas tardan 1,8 s como máximo; lo que espera es la cola del LLM (en orden de llegada, una consulta a la vez) y,
+  sobre todo, **la carpeta: la recepción espera `RECEPCION_ESPERA_ESTABILIDAD` (1 s) por cada archivo antes de leerlo
+  y los procesa de a uno, así que recibe como máximo un archivo por segundo** (50 archivos juntos: el último, a los
+  53 s). Con Groq real, además, la cola avanza al ritmo del plan (24 respuestas 429 reintentadas en la corrida).
+
+**Decisión pendiente (tiempo de punta a punta por la carpeta).** Esperar la estabilidad de todos los archivos
+pendientes a la vez, en lugar de uno por uno, quitaría casi todo ese segundo por archivo sin dejar de esperar a que
+termine la copia. No se cambió en esta fase porque modifica el comportamiento de la recepción (RF01).
 
 ## Facturas reales (`datos_reales/`)
 La carpeta `datos_reales/`, en la raíz del proyecto, guarda las **facturas reales** de la prueba de aceptación con el
