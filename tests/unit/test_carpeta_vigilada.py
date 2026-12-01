@@ -51,6 +51,7 @@ def limites(raiz):
 
 
 def test_la_raiz_por_defecto_es_directorio_entrada(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # sin el .env de quien corre las pruebas (puede fijar RAIZ_CARPETAS_VIGILADAS)
     monkeypatch.delenv("RAIZ_CARPETAS_VIGILADAS", raising=False)
     monkeypatch.setenv("DIRECTORIO_ENTRADA", str(tmp_path))
     get_settings.cache_clear()

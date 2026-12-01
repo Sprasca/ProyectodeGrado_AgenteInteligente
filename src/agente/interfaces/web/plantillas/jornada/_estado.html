@@ -1,14 +1,14 @@
+{% import "_componentes.html" as ui %}
 <div class="columnas">
   {% for titulo, j, tipo in [("Jornada en curso", en_curso, "PARCIAL"), ("Última jornada terminada", anterior, "CIERRE")] %}
-  <section class="tarjeta">
-    <h2>{{ titulo }}: {{ j.fecha_jornada|fecha }}</h2>
-    <dl class="datos">
-      <dt>Reportes vigentes</dt><dd>{{ j.reportes_vigentes }} de {{ j.maximo_reportes }}{% if j.tiene_cierre %} (con reporte de cierre){% endif %}</dd>
-      <dt>Aprobadas sin reporte</dt><dd>{{ j.transacciones_sin_reporte }}</dd>
-      <dt>En alerta</dt><dd>{% if j.alertas_pendientes %}<strong>{{ j.alertas_pendientes }}</strong>{% else %}0{% endif %}</dd>
-      <dt>En clasificación</dt><dd>{{ j.en_clasificacion }}</dd>
-      <dt>Cierre</dt><dd>{{ j.corte_cierre|fecha_hora }}</dd>
-    </dl>
+  {% call ui.tarjeta(titulo ~ ": " ~ j.fecha_jornada|fecha) %}
+    {% call ui.datos() %}
+      {{ ui.dato("Reportes vigentes", j.reportes_vigentes ~ " de " ~ j.maximo_reportes ~ (" (con reporte de cierre)" if j.tiene_cierre else "")) }}
+      {{ ui.dato("Aprobadas sin reporte", j.transacciones_sin_reporte) }}
+      {% call ui.dato("En alerta", clase="con-alertas" if j.alertas_pendientes else "") %}{% if j.alertas_pendientes %}<strong>{{ j.alertas_pendientes }}</strong>{% else %}0{% endif %}{% endcall %}
+      {{ ui.dato("En clasificación", j.en_clasificacion) }}
+      {{ ui.dato("Cierre", j.corte_cierre|fecha_hora) }}
+    {% endcall %}
     {% set puede_esta = j.puede_consolidar_parcial if tipo == "PARCIAL" else j.puede_cerrar %}
     {% if j.motivos and not puede_esta %}
     <div class="aviso alerta"><ul>{% for m in j.motivos %}<li>{{ m }}</li>{% endfor %}</ul></div>
@@ -19,11 +19,13 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="tipo" value="{{ tipo }}">
       <input type="hidden" name="fecha_jornada" value="{{ j.fecha_jornada }}">
+      {% call ui.pie() %}
       <button type="submit"{% if not puede_esta %} disabled{% endif %}>
         {{ "Consolidar reporte parcial" if tipo == "PARCIAL" else "Consolidar reporte de cierre" }}
       </button>
+      {% endcall %}
     </form>
     {% endif %}
-  </section>
+  {% endcall %}
   {% endfor %}
 </div>

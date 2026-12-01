@@ -1,0 +1,102 @@
+{#
+  Componentes repetidos de la interfaz web. Se importan con {% import "_componentes.html" as ui %}.
+  Solo marcado y clases: los estilos están en estilos.css (la política de contenido no deja estilos en línea).
+#}
+
+{# Sección del menú lateral de cada pantalla (por su ruta, relativa a /web). Notificaciones va al pie del menú. #}
+{% set SECCIONES = {
+  "/alertas": "Operación",
+  "/jornada": "Operación",
+  "/cargar": "Operación",
+  "/transacciones": "Operación",
+  "/reportes": "Reportes",
+  "/auditoria": "Reportes",
+  "/reglas": "Configuración",
+  "/horario": "Configuración",
+  "/usuarios": "Configuración",
+} %}
+
+{# Pantallas sin entrada propia en el menú: se muestran bajo la entrada de la que dependen. #}
+{% set PANTALLA_DEL_MENU = {"/cuentas": "/reglas"} %}
+
+{# Título de la pantalla, con descripción opcional; lo que va en {% call %} son sus acciones (a la derecha). #}
+{% macro encabezado(titulo, subtitulo=none) %}
+<header class="encabezado">
+  <div>
+    <h1>{{ titulo }}</h1>
+    {% if subtitulo %}<p class="tenue">{{ subtitulo }}</p>{% endif %}
+  </div>
+  {% if caller is defined %}<div class="encabezado-acciones">{{ caller() }}</div>{% endif %}
+</header>
+{% endmacro %}
+
+{#
+  Tarjeta: cabecera (título y, en `acciones`, lo que va a su derecha) y cuerpo (lo que va en {% call %}).
+  Para el pie con los botones a la derecha, ui.pie() al final del cuerpo (también dentro de un formulario).
+#}
+{% macro tarjeta(titulo=none, acciones=none, clase="", id=none, nivel=2) %}
+<section class="tarjeta compuesta{% if clase %} {{ clase }}{% endif %}"{% if id %} id="{{ id }}"{% endif %}>
+  {% if titulo or acciones %}
+  <div class="tarjeta-cab">
+    {% if titulo %}<h{{ nivel }}>{{ titulo }}</h{{ nivel }}>{% endif %}
+    {% if acciones %}<div class="tarjeta-cab-acciones">{{ acciones }}</div>{% endif %}
+  </div>
+  {% endif %}
+  <div class="tarjeta-cuerpo">{{ caller() }}</div>
+</section>
+{% endmacro %}
+
+{% macro pie() %}
+<div class="tarjeta-pie">{{ caller() }}</div>
+{% endmacro %}
+
+{# Estado como chip de color: la clase es el valor del estado (el mismo color en todas las pantallas). #}
+{% macro chip_estado(estado) %}<span class="etiqueta {{ estado }}">{{ estado|etiqueta }}</span>{% endmacro %}
+
+{# Filas de etiqueta y valor: {% call ui.datos() %}{{ ui.dato("Número", f.numero) }}…{% endcall %}. #}
+{% macro datos(clase="") %}
+<dl class="datos{% if clase %} {{ clase }}{% endif %}">{{ caller() }}</dl>
+{% endmacro %}
+
+{% macro dato(etiqueta, valor=none, clase="") %}
+<dt>{{ etiqueta }}</dt><dd{% if clase %} class="{{ clase }}"{% endif %}>{% if caller is defined %}{{ caller() }}{% else %}{{ valor }}{% endif %}</dd>
+{% endmacro %}
+
+{#
+  Asiento contable: débito y crédito en columnas separadas, fila de totales y la barra de cuadre.
+  `cuentas` da el nombre de cada cuenta del PUC.
+#}
+{% macro tabla_asiento(partidas, cuentas) %}
+{% set debitos = partidas|selectattr("naturaleza", "equalto", "DEBITO")|sum(attribute="valor") %}
+{% set creditos = partidas|selectattr("naturaleza", "equalto", "CREDITO")|sum(attribute="valor") %}
+<div class="tabla">
+  <table class="asiento">
+    <thead><tr><th>Cuenta</th><th>Descripción</th><th class="valor">Débito</th><th class="valor">Crédito</th></tr></thead>
+    <tbody>
+      {% for p in partidas %}
+      <tr>
+        <td><span class="cuenta">{{ p.cuenta }}</span> <span class="tenue">{{ cuentas.get(p.cuenta, "") }}</span></td>
+        <td>{{ p.descripcion }}</td>
+        <td class="valor">{% if p.naturaleza == "DEBITO" %}{{ p.valor|pesos }}{% endif %}</td>
+        <td class="valor">{% if p.naturaleza == "CREDITO" %}{{ p.valor|pesos }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="2">Totales</td>
+        <td class="valor">{{ debitos|pesos }}</td>
+        <td class="valor">{{ creditos|pesos }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+{% if debitos == creditos %}
+<div class="barra-cuadre cuadrado"><span>Cuadrado</span><span class="valor">{{ debitos|pesos }}</span></div>
+{% else %}
+<div class="barra-cuadre descuadrado"><span>Descuadrado</span><span class="valor">{{ (debitos - creditos)|abs|pesos }}</span></div>
+{% endif %}
+{% endmacro %}
+
+{# Mensaje de una tabla o lista sin filas. #}
+{% macro vacio(texto) %}<p class="vacio">{{ texto }}</p>{% endmacro %}

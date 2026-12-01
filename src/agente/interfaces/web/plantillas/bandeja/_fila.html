@@ -1,21 +1,39 @@
 <tr id="notificacion-{{ n.id }}"{% if not n.leida_en %} class="no-leida"{% endif %}>
-  <td>{{ (n.actualizada_en or n.creada_en)|fecha_hora }}</td>
-  <td><span class="etiqueta {{ n.tipo }}">{{ n.tipo|etiqueta }}</span><br><span class="tenue">{{ n.clase|etiqueta }}</span></td>
-  <td>
-    {{ n.mensaje }}
+  <td class="fecha">{{ (n.actualizada_en or n.creada_en)|fecha_hora }}</td>
+  <td><span class="etiqueta {{ n.tipo }}">{{ n.tipo|etiqueta }}</span><span class="sub clase">{{ n.clase|etiqueta }}</span></td>
+  <td class="mensaje">
+    {% set d = n.datos or {} %}
+    {% if n.tipo == "TRANSACCION_EN_ALERTA" and d.get("numero_factura") %}
+    {# Por partes, desde los datos de la notificación (también las anteriores, sin reescribir su mensaje). #}
+    <span class="texto">La factura {{ d.numero_factura }} quedó en alerta.</span>
+    <dl class="partes">
+      <dt>Venta</dt><dd>{{ (d.get("descripcion_venta") or [])|join("; ") or "(sin descripción)" }}</dd>
+      <dt>Motivo</dt>
+      <dd>{% set motivos = d.get("motivos") or [] %}{% if motivos|length > 1 %}<ul>{% for m in motivos %}<li>{{ m }}</li>{% endfor %}</ul>{% else %}{{ motivos|first }}{% endif %}</dd>
+      {% set sugeridas = (d.get("evidencia") or [])|selectattr("cuenta_sugerida")|list %}
+      {% if sugeridas %}
+      <dt>Sugerencia del agente</dt>
+      <dd><ul>{% for e in sugeridas %}<li>Línea {{ e.id_linea }} → <span class="cuenta">{{ e.cuenta_sugerida }}</span>{% if e.get("nombre_cuenta_sugerida") %} · {{ e.nombre_cuenta_sugerida }}{% endif %} <span class="tenue">(similitud {{ e.get("similitud")|cifra or "sin dato" }}, confianza {{ e.get("confianza")|cifra or "descartada" }})</span></li>{% endfor %}</ul></dd>
+      {% endif %}
+    </dl>
+    {% else %}
+    <span class="texto">{{ n.mensaje }}</span>
+    {% endif %}
     {% if puede(Permiso.LEER) %}
-    {% if n.transaccion_id %}<br><a href="/web/transacciones/{{ n.transaccion_id }}">Ver la transacción</a>{% endif %}
-    {% if n.reporte_id %}<br><a href="/web/reportes/{{ n.reporte_id }}">Ver el reporte</a>{% endif %}
-    {% if n.tipo == "CONSOLIDACION_BLOQUEADA" and puede(Permiso.RESOLVER_TRANSACCIONES) %}<br><a href="/web/alertas">Ir a las alertas</a>{% endif %}
+    <span class="enlaces">
+    {% if n.transaccion_id %}<a href="/web/transacciones/{{ n.transaccion_id }}">Ver la transacción</a>{% endif %}
+    {% if n.reporte_id %}<a href="/web/reportes/{{ n.reporte_id }}">Ver el reporte</a>{% endif %}
+    {% if n.tipo == "CONSOLIDACION_BLOQUEADA" and puede(Permiso.RESOLVER_TRANSACCIONES) %}<a href="/web/alertas">Ir a las alertas</a>{% endif %}
+    </span>
     {% endif %}
   </td>
-  <td>
-    {% if n.atendida_en %}Atendida el {{ n.atendida_en|fecha_hora }}{% if n.resolucion %}<br><span class="tenue">{{ n.resolucion }}</span>{% endif %}
-    {% elif n.informativa %}Informativa
-    {% else %}Pendiente{% endif %}
-    {% if not n.leida_en %}<br><strong>Sin leer</strong>{% endif %}
+  <td class="estado">
+    {% if n.atendida_en %}<span class="estado-notificacion atendida">Atendida el {{ n.atendida_en|fecha_hora }}</span>{% if n.resolucion %}<span class="sub">{{ n.resolucion }}</span>{% endif %}
+    {% elif n.informativa %}<span class="estado-notificacion informativa">Informativa</span>
+    {% else %}<span class="estado-notificacion pendiente">Pendiente</span>{% endif %}
+    {% if not n.leida_en %}<strong class="sin-leer">Sin leer</strong>{% endif %}
   </td>
-  <td>
+  <td class="accion">
     <div class="acciones">
       {% if not n.leida_en %}
       <form method="post" action="/web/bandeja/{{ n.id }}/leer" hx-post="/web/bandeja/{{ n.id }}/leer" hx-target="#notificacion-{{ n.id }}" hx-swap="outerHTML">

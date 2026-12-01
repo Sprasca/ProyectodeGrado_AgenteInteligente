@@ -1,15 +1,16 @@
+{# Cada fila empieza con <tr> sin atributos (las pruebas ubican la fila de una factura así). #}
 <div class="tabla">
-  <table>
+  <table class="alertas">
     <thead><tr><th>Fecha</th><th>Factura</th><th class="valor">Valor</th><th>Adquirente (NIT)</th><th>Motivo</th><th></th></tr></thead>
     <tbody>
       {% for t in alertas %}
       <tr>
         <td>{{ t.fecha|fecha }}</td>
-        <td>{{ t.numero_factura }}</td>
+        <td><strong>{{ t.numero_factura }}</strong></td>
         <td class="valor">{{ t.valor_total|pesos }}</td>
         <td>{{ t.nit_adquirente }}</td>
-        <td>{{ t.motivos_alerta|first }}{% if t.motivos_alerta|length > 1 %} <span class="tenue">(y {{ t.motivos_alerta|length - 1 }} más)</span>{% endif %}</td>
-        <td><a class="boton" href="/web/transacciones/{{ t.id }}">Revisar</a></td>
+        <td class="motivo-alerta">{{ t.motivos_alerta|first }}{% if t.motivos_alerta|length > 1 %} <span class="tenue">(y {{ t.motivos_alerta|length - 1 }} más)</span>{% endif %}</td>
+        <td class="accion"><a class="boton" href="/web/transacciones/{{ t.id }}">Revisar</a></td>
       </tr>
       {% else %}
       <tr><td colspan="6" class="vacio">No hay transacciones en alerta.</td></tr>

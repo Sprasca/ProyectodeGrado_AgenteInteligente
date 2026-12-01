@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block titulo %}Reportes{% endblock %}
 {% block contenido %}
-<h1>Reportes de transacciones diarias</h1>
-<form method="get" action="/web/reportes" class="formulario en-linea">
+{{ ui.encabezado("Reportes de transacciones diarias") }}
+<form method="get" action="/web/reportes" class="formulario en-linea filtros">
   <label>Estado
     <select name="estado">
       <option value="">Todos</option>
@@ -19,12 +19,12 @@
       {% for r in reportes %}
       <tr>
         <td>{{ r.fecha_jornada|fecha }}</td>
-        <td>{{ r.tipo|etiqueta }} n.º {{ r.numero }}</td>
-        <td><span class="etiqueta {{ r.estado }}">{{ r.estado|etiqueta }}</span></td>
+        <td><strong>{{ r.tipo|etiqueta }} n.º {{ r.numero }}</strong></td>
+        <td>{{ ui.chip_estado(r.estado) }}</td>
         <td>{{ r.corte|fecha_hora }}</td>
         <td class="valor">{{ r.numero_transacciones }}</td>
         <td class="valor">{{ r.valor_total|pesos }}</td>
-        <td><a href="/web/reportes/{{ r.id }}">Ver</a></td>
+        <td class="accion"><a class="boton secundario" href="/web/reportes/{{ r.id }}">Ver</a></td>
       </tr>
       {% else %}
       <tr><td colspan="7" class="vacio">No hay reportes{% if estado or fecha_jornada %} con ese filtro{% endif %}.</td></tr>

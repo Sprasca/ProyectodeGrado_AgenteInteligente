@@ -147,7 +147,7 @@ def test_con_aprobacion_automatica_la_similitud_minima_es_una_compuerta(catalogo
     llm = LLMFalso({"1": {"cuenta": "4145", "confianza": 0.99}})
     r = _clasificar(catalogo, contexto(llm, similitud_minima=0.99, automatica=True), (SIN_REGLA,))
     assert r.lineas[0].estado is EstadoLinea.SIN_REGLA
-    assert "por debajo de SIMILITUD_MINIMA 0.99" in r.motivos_alerta[0]
+    assert "por debajo de SIMILITUD_MINIMA 0,99" in r.motivos_alerta[0]
 
 
 @pytest.mark.parametrize(

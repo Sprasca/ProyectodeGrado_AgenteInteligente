@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from .enums import Naturaleza
 from .errors import AsientoInvalidoError
+from .texto import pesos
 
 
 @dataclass(frozen=True)
@@ -25,11 +26,11 @@ class AsientoContable:
         for p in self.partidas:
             if p.valor <= 0:
                 raise AsientoInvalidoError(
-                    f"La partida de la cuenta {p.cuenta} tiene un valor no positivo ({p.valor})."
+                    f"La partida de la cuenta {p.cuenta} tiene un valor no positivo ({pesos(p.valor)})."
                 )
         if self.total_debitos != self.total_creditos:
             raise AsientoInvalidoError(
-                f"Asiento descuadrado: débitos {self.total_debitos} != créditos {self.total_creditos}."
+                f"Asiento descuadrado: débitos {pesos(self.total_debitos)} != créditos {pesos(self.total_creditos)}."
             )
 
     @property

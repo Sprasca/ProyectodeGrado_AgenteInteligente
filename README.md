@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 7B (interfaz web por rol) En Pruebas
+## Estado: Fase 7C (rediseño visual de la interfaz web) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -364,7 +364,7 @@ La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con
 
 | Pantalla | CONTADOR | AUXILIAR | ADMIN |
 |---|:---:|:---:|:---:|
-| **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola | ✓ | | |
+| **Alertas**: las transacciones en alerta con fecha, valor, adquirente y motivo; se actualiza sola. En la barra lateral, junto a *Alertas*, cuántas hay (`GET /web/alertas/cantidad`, solo el contador; se actualiza cada `WEB_ACTUALIZACION_SEGUNDOS` sin renovar la sesión) | ✓ | | |
 | **Revisión** (el detalle de una transacción): el motivo arriba, la **factura legible** (número, fecha, emisor, adquirente con NIT, líneas con descuento y tarifa, impuestos, retenciones y total, con el enlace para descargar el archivo original; nunca el XML crudo), la clasificación de cada línea con su evidencia (regla, cuentas del PUC consultadas, justificación del modelo), el asiento, la trazabilidad y las acciones: **aprobar**, **corregir** sobre el asiento propuesto ya cargado o **rechazar** con motivo | ✓ (con acciones) | ✓ (solo lectura) | |
 | **Jornada**: lo que lleva la jornada en curso y la última terminada, y consolidar el parcial o el cierre; se actualiza sola | ✓ | ✓ | |
 | **Cargar facturas**: varias a la vez, con el resultado de cada archivo (mismo flujo que `POST /facturas/clasificar`), y **la carpeta que vigila la recepción automática**: un explorador de las carpetas dentro de `RAIZ_CARPETAS_VIGILADAS` para elegirla, con su historial | | ✓ | |
@@ -374,13 +374,22 @@ La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con
 | **Reglas y cuentas** (RF09): crear, editar, activar y desactivar reglas con las **advertencias de conflicto antes de guardar**; crear cuentas | ✓ | ✓ (consultar) | |
 | **Horario** de la jornada y su historial | ✓ | | |
 | **Usuarios** | | | ✓ |
-| **Notificaciones** (las técnicas, para el ADMIN) y el contador de no leídas del encabezado, que se actualiza solo | ✓ | ✓ | ✓ |
+| **Notificaciones** (las técnicas, para el ADMIN) y el contador de no leídas de la barra lateral, que se actualiza solo | ✓ | ✓ | ✓ |
 
 **Resolver una alerta en tres pasos** (manual, 2.3.7): 1) abrir *Alertas*; 2) elegir la transacción: el motivo y la evidencia se ven sin más exploración; 3) aprobar, o corregir y guardar. Lo verifica `test_aprobar_una_alerta_en_tres_pasos`.
 
 **Corregir el asiento**: mientras el contador edita las partidas, la pantalla muestra la suma de débitos y de créditos y avisa si no cuadran; el botón de guardar se habilita solo si cuadran. El servidor valida igual que la API (partida doble, cuentas del catálogo, motivo de al menos 10 caracteres). Los valores se escriben en pesos colombianos: `1.190.000` o `1.190.000,50` (la coma es decimal; sin coma, un punto seguido de tres dígitos separa miles). La misma regla está en `formato.py` y en `estatico/pesos.js`; `tests/unit/test_web_pesos_js.py` comprueba con Node.js que coinciden (sin Node, se omite).
 
 **Formato**: valores en pesos con separador de miles (`$ 1.190.000`), fechas y horas en hora de Colombia (`29/11/2026 14:05`) y todo el texto en español, incluidos los estados (`En alerta`, no `EN_ALERTA`) y los mensajes de error.
+
+**Texto que lee una persona** (motivos de alerta, mensajes de notificación, correos y la web): los montos en pesos (`$ 1.190.000`) y la confianza, la similitud y los umbrales con coma y dos decimales (`0,59`, no `0.5853`), con `domain/texto.py`, que la web reutiliza. Los datos estructurados (los campos `datos` de las notificaciones, las respuestas de la API, el XML y la base) guardan los números sin formato. La sugerencia del agente lleva el código y el nombre de la cuenta (`421505 · Servicio de transporte`): el nombre sale del fragmento del PUC recuperado, porque la cuenta sugerida siempre es una de las recuperadas. En la bandeja, la notificación de una transacción en alerta se muestra por partes (factura, venta, motivo y sugerencia del agente) desde sus datos; las notificaciones anteriores conservan su mensaje original en la base.
+
+**Diseño** (Fase 7C): el sistema de diseño de la maqueta aprobada, `docs/diseno/maqueta_revision.html`, aplicado a todas las pantallas sin cambiar su comportamiento.
+- `estatico/estilos.css`, por secciones: los tokens en `:root` (azul marino en la barra lateral, azul oscuro en títulos y botón principal, fondo gris frío, tarjetas blancas con borde de 12 px y sombra suave, campos gris claro con borde de 8 px y los colores de estado), la base, la estructura, los componentes y los ajustes por pantalla. Todo en clases: la política de contenido no deja estilos en línea. Sin fuentes, íconos ni librerías de internet: la pila de fuentes del sistema.
+- `plantillas/_componentes.html`, las macros que repiten las pantallas: `encabezado`, `tarjeta` (cabecera con título y acciones, cuerpo) y `pie` (los botones a la derecha), `chip_estado`, `datos` y `dato` (filas de etiqueta y valor), `tabla_asiento` (débito y crédito en columnas separadas con números de ancho fijo, fila de totales y barra de cuadre) y `vacio`. Los botones son clases fijas: principal (sin clase), `secundario` y `peligro`.
+- Barra lateral fija con el menú por secciones (Operación, Reportes, Configuración) en el orden de `MENU` y las notificaciones al pie; barra superior con la ruta de navegación y el usuario con su rol.
+- Los estados son chips con el mismo color en todas las pantallas: verde aprobado o exportado, ámbar en alerta, rojo rechazado, anulado o error, azul informativo o en proceso.
+- Contraste de texto AA de WCAG y diseño para pantallas desde 1280 px de ancho (debajo de 860 px el menú pasa arriba).
 
 **Sesión y seguridad**:
 - El token JWT de la API va en una cookie `HttpOnly`, `SameSite=Lax`, `Secure` (ver `SESION_WEB_COOKIE_SEGURA`) y solo para `/web`, con audiencia `web`: no sirve como token de la API, ni el de la API como sesión web.

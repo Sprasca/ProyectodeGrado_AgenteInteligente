@@ -1,15 +1,34 @@
-<section class="tarjeta">
-  <h2>Resolver</h2>
+{% import "_componentes.html" as ui %}
+{% if se_puede_aprobar or se_puede_rechazar or not se_puede_corregir %}
+{% call ui.tarjeta("Resolver", clase="resolver") %}
   {% if se_puede_aprobar %}
-  <form method="post" action="/web/transacciones/{{ t.id }}/aprobar" hx-post="/web/transacciones/{{ t.id }}/aprobar" class="formulario en-linea">
+  <form method="post" action="/web/transacciones/{{ t.id }}/aprobar" hx-post="/web/transacciones/{{ t.id }}/aprobar" class="formulario en-linea aprobar">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Observación (opcional) <input name="motivo" size="40"></label>
     <button type="submit">Aprobar el asiento propuesto</button>
   </form>
   {% endif %}
 
-  {% if se_puede_corregir %}
-  <h3>Corregir el asiento</h3>
+  {% if se_puede_rechazar %}
+  <details class="rechazar">
+    <summary>Rechazar la transacción</summary>
+    <form method="post" action="/web/transacciones/{{ t.id }}/rechazar" hx-post="/web/transacciones/{{ t.id }}/rechazar"
+          class="formulario" data-borrador="rechazo-{{ t.id }}" hx-confirm="¿Rechazar la factura {{ t.numero_factura }}? Es definitivo.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Motivo del rechazo (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
+      <div class="acciones derecha"><button type="submit" class="peligro">Rechazar</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if not (se_puede_aprobar or se_puede_corregir or se_puede_rechazar) %}
+  <p class="tenue">Esta transacción no se puede resolver en su estado actual{% if t.reporte_id %} (ya está en un reporte){% endif %}.</p>
+  {% endif %}
+{% endcall %}
+{% endif %}
+
+{% if se_puede_corregir %}
+{% call ui.tarjeta("Corregir el asiento", clase="correccion") %}
   <form method="post" action="/web/transacciones/{{ t.id }}/corregir" hx-post="/web/transacciones/{{ t.id }}/corregir"
         class="formulario" data-cuadre data-borrador="correccion-{{ t.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -30,23 +49,7 @@
       <strong data-cuadre-estado class="cuadre"></strong>
     </div>
     <label>Motivo de la corrección (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
-    <div class="acciones"><button type="submit" data-cuadre-guardar>Guardar la corrección</button></div>
+    {% call ui.pie() %}<button type="submit" data-cuadre-guardar>Guardar la corrección</button>{% endcall %}
   </form>
-  {% endif %}
-
-  {% if se_puede_rechazar %}
-  <details>
-    <summary>Rechazar la transacción</summary>
-    <form method="post" action="/web/transacciones/{{ t.id }}/rechazar" hx-post="/web/transacciones/{{ t.id }}/rechazar"
-          class="formulario" data-borrador="rechazo-{{ t.id }}" hx-confirm="¿Rechazar la factura {{ t.numero_factura }}? Es definitivo.">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>Motivo del rechazo (al menos 10 caracteres) <textarea name="motivo" required minlength="10"></textarea></label>
-      <div class="acciones"><button type="submit" class="peligro">Rechazar</button></div>
-    </form>
-  </details>
-  {% endif %}
-
-  {% if not (se_puede_aprobar or se_puede_corregir or se_puede_rechazar) %}
-  <p class="tenue">Esta transacción no se puede resolver en su estado actual{% if t.reporte_id %} (ya está en un reporte){% endif %}.</p>
-  {% endif %}
-</section>
+{% endcall %}
+{% endif %}

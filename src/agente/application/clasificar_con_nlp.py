@@ -19,6 +19,7 @@ from ..domain.enums import EstadoLinea, EstadoTransaccion
 from ..domain.factura import Factura
 from ..domain.puc import CatalogoPUC
 from ..domain.resultado import DecisionLinea, ResultadoClasificacion, TiemposClasificacion
+from ..domain.texto import cifra
 from . import dependencias
 from .puertos.conocimiento import BaseConocimiento, ErrorEmbeddings, GeneradorEmbeddings
 from .puertos.errores import RepositorioNoDisponibleError
@@ -205,8 +206,8 @@ def decidir_lineas_sin_regla(
             continue
         if similitud < contexto.similitud_minima:
             motivo = (
-                f"El LLM propuso la cuenta {sugerencia.cuenta} con similitud {similitud:.4f}, por debajo de "
-                f"SIMILITUD_MINIMA {contexto.similitud_minima}."
+                f"El LLM propuso la cuenta {sugerencia.cuenta} con similitud {cifra(similitud)}, por debajo de "
+                f"SIMILITUD_MINIMA {cifra(contexto.similitud_minima)}."
             )
             decisiones[consulta.id_linea] = sin_cuenta(motivo, evidencia)
             continue

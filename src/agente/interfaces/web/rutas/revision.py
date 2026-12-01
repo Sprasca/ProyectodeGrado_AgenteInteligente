@@ -43,6 +43,12 @@ def tabla_de_alertas(request: Request, sesion: SesionAutorizada, repositorio: Re
     return pagina(request, "alertas/_tabla.html", _alertas(repositorio))
 
 
+@router.get("/alertas/cantidad")
+def cantidad_de_alertas(request: Request, sesion: SesionAutorizada, repositorio: Repositorio) -> Response:
+    """El contador de alertas de la barra lateral (se actualiza solo, sin renovar la sesión)."""
+    return pagina(request, "alertas/_contador.html", {"total": transacciones.contar_alertas(repositorio)})
+
+
 def _resuelta(request: Request, numero: str, accion: str) -> Response:
     """De vuelta a la bandeja de alertas, para seguir con la siguiente."""
     return redirigir(request, "/web/alertas", f"La factura {numero} quedó {accion}.")

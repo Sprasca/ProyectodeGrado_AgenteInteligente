@@ -32,6 +32,7 @@ from .errors import (
     TransicionInvalidaError,
 )
 from .jornada import Horario, corte_de_la_jornada, jornada_de
+from .texto import pesos
 
 ESTADOS_CONSOLIDABLES = frozenset(
     {
@@ -228,7 +229,7 @@ def consolidar_movimientos(transacciones: Sequence[TransaccionConsolidable]) -> 
     total_credito = sum((m.credito for m in movimientos), CERO)
     if total_debito != total_credito:
         raise ConsolidacionInconsistenteError(
-            f"Los débitos ({total_debito}) no igualan a los créditos ({total_credito}) del consolidado."
+            f"Los débitos ({pesos(total_debito)}) no igualan a los créditos ({pesos(total_credito)}) del consolidado."
         )
     return Consolidado(
         movimientos=movimientos,

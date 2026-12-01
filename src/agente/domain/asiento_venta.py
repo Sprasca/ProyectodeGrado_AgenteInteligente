@@ -32,6 +32,7 @@ from .factura import (
     Impuesto,
 )
 from .puc import CatalogoPUC
+from .texto import pesos
 
 CERO = Decimal("0")
 
@@ -49,8 +50,9 @@ def verificar_cuadre(factura: Factura) -> list[str]:
     suma_lineas = sum((linea.valor_linea for linea in factura.lineas), CERO)
     if suma_lineas != factura.subtotal_lineas:
         motivos.append(
-            f"La factura no cuadra con lo que informa: las líneas suman {suma_lineas}, pero el subtotal "
-            f"(LineExtensionAmount) es {factura.subtotal_lineas} (diferencia {factura.subtotal_lineas - suma_lineas})."
+            f"La factura no cuadra con lo que informa: las líneas suman {pesos(suma_lineas)}, pero el subtotal "
+            f"(LineExtensionAmount) es {pesos(factura.subtotal_lineas)} "
+            f"(diferencia {pesos(factura.subtotal_lineas - suma_lineas)})."
         )
 
     de_la_factura = _impuestos_por_codigo(factura.impuestos)
@@ -60,8 +62,9 @@ def verificar_cuadre(factura: Factura) -> list[str]:
             en_lineas, en_factura = de_las_lineas.get(codigo, CERO), de_la_factura.get(codigo, CERO)
             if en_lineas != en_factura:
                 motivos.append(
-                    f"La factura no cuadra con lo que informa: el tributo {codigo} suma {en_lineas} en las líneas y "
-                    f"{en_factura} en el total de la factura (diferencia {en_factura - en_lineas})."
+                    f"La factura no cuadra con lo que informa: el tributo {codigo} suma {pesos(en_lineas)} en las "
+                    f"líneas y {pesos(en_factura)} en el total de la factura "
+                    f"(diferencia {pesos(en_factura - en_lineas)})."
                 )
 
     impuestos = sum(de_la_factura.values(), CERO)
@@ -76,10 +79,11 @@ def verificar_cuadre(factura: Factura) -> list[str]:
     if esperado != factura.total_a_pagar:
         motivos.append(
             "La factura no cuadra con lo que informa: subtotal "
-            f"{factura.subtotal_lineas} + impuestos {impuestos} − descuentos al pie {factura.descuento_global} + "
-            f"cargos al pie {factura.cargos_globales} − anticipos {factura.anticipo} + redondeo {factura.redondeo} = "
-            f"{esperado}, pero el total a pagar (PayableAmount) es {factura.total_a_pagar} "
-            f"(diferencia {factura.total_a_pagar - esperado})."
+            f"{pesos(factura.subtotal_lineas)} + impuestos {pesos(impuestos)} − descuentos al pie "
+            f"{pesos(factura.descuento_global)} + cargos al pie {pesos(factura.cargos_globales)} − anticipos "
+            f"{pesos(factura.anticipo)} + redondeo {pesos(factura.redondeo)} = {pesos(esperado)}, pero el total "
+            f"a pagar (PayableAmount) es {pesos(factura.total_a_pagar)} "
+            f"(diferencia {pesos(factura.total_a_pagar - esperado)})."
         )
     return motivos
 
@@ -183,8 +187,8 @@ def armar_asiento(
             )
         else:
             bloqueos.append(
-                f"Descuento al pie de {factura.descuento_global} en una factura con servicios: el catálogo no tiene "
-                "cuenta de descuentos en venta de servicios (decisión del contador)."
+                f"Descuento al pie de {pesos(factura.descuento_global)} en una factura con servicios: el catálogo no "
+                "tiene cuenta de descuentos en venta de servicios (decisión del contador)."
             )
     avisos += [_aviso_condicionado("Al pie", a) for a in factura.ajustes_pie if a.condicionado]
     bloqueos += _importes_sin_cuenta(factura)
@@ -232,14 +236,14 @@ def armar_asiento(
                 registrar(imp, next(iter(tipos), True))
     if inc_sin_cuenta:
         bloqueos.append(
-            f"La factura trae impuesto nacional al consumo (INC) por {inc_sin_cuenta} y el catálogo no tiene cuenta "
-            "para él (decisión del contador: por ejemplo, 241010 Impuesto nacional al consumo, de naturaleza "
+            f"La factura trae impuesto nacional al consumo (INC) por {pesos(inc_sin_cuenta)} y el catálogo no tiene "
+            "cuenta para él (decisión del contador: por ejemplo, 241010 Impuesto nacional al consumo, de naturaleza "
             "CREDITO, en data/puc/cuentas_ventas.csv)."
         )
     for codigo, valor in sorted(otros.items()):
         bloqueos.append(
-            f"La factura trae el tributo con código {codigo} por {valor}: el agente no lo contabiliza (decisión del "
-            "contador)."
+            f"La factura trae el tributo con código {codigo} por {pesos(valor)}: el agente no lo contabiliza "
+            "(decisión del contador)."
         )
 
     if not ingresos:
@@ -258,7 +262,7 @@ def armar_asiento(
             rol = _RETENCIONES.get(retencion.codigo)
             if rol is None:
                 bloqueos.append(
-                    f"La factura informa una retención con código {retencion.codigo} por {retencion.valor}: el "
+                    f"La factura informa una retención con código {retencion.codigo} por {pesos(retencion.valor)}: el "
                     "agente no la contabiliza (decisión del contador)."
                 )
                 continue
@@ -275,9 +279,9 @@ def armar_asiento(
 
 def _aviso_condicionado(donde: str, ajuste: AjusteValor) -> str:
     return (
-        f"{donde}: descuento condicionado («{ajuste.motivo}») por {ajuste.valor}. Un descuento condicionado (pronto "
-        "pago, volumen) nace cuando se cumple la condición (530530, 530535), no en la factura: revise el asiento "
-        "propuesto (decisión del contador)."
+        f"{donde}: descuento condicionado («{ajuste.motivo}») por {pesos(ajuste.valor)}. Un descuento condicionado "
+        "(pronto pago, volumen) nace cuando se cumple la condición (530530, 530535), no en la factura: revise el "
+        "asiento propuesto (decisión del contador)."
     )
 
 
@@ -288,17 +292,17 @@ def _importes_sin_cuenta(factura: Factura) -> list[str]:
         cargos = "; ".join(a.motivo for a in factura.ajustes_pie if a.es_cargo and a.motivo)
         detalle = f" ({cargos})" if cargos else ""
         motivos.append(
-            f"Cargo al pie de {factura.cargos_globales}{detalle}: el catálogo no tiene cuenta para los cargos al pie "
-            "(decisión del contador)."
+            f"Cargo al pie de {pesos(factura.cargos_globales)}{detalle}: el catálogo no tiene cuenta para los cargos "
+            "al pie (decisión del contador)."
         )
     if factura.anticipo:
         motivos.append(
-            f"Anticipo (PrepaidAmount) de {factura.anticipo}: el catálogo no tiene una cuenta definida para cruzar "
-            "los anticipos de clientes (decisión del contador; candidata: 290505 De clientes)."
+            f"Anticipo (PrepaidAmount) de {pesos(factura.anticipo)}: el catálogo no tiene una cuenta definida para "
+            "cruzar los anticipos de clientes (decisión del contador; candidata: 290505 De clientes)."
         )
     if factura.redondeo:
         motivos.append(
-            f"Redondeo del total a pagar (PayableRoundingAmount) de {factura.redondeo}: el catálogo no tiene cuenta "
-            "para el redondeo (decisión del contador)."
+            f"Redondeo del total a pagar (PayableRoundingAmount) de {pesos(factura.redondeo)}: el catálogo no tiene "
+            "cuenta para el redondeo (decisión del contador)."
         )
     return motivos

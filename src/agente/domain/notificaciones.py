@@ -19,8 +19,10 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
+from .conocimiento import nombre_en_fragmento
 from .enums import ClaseNotificacion, EstadoEnvio, Rol, TipoNotificacion
 from .errors import TransicionInvalidaError
+from .texto import cifra, pesos
 
 C, T = ClaseNotificacion.CONTABLE, ClaseNotificacion.TECNICA
 CONTADOR, AUXILIAR, ADMIN = Rol.CONTADOR, Rol.AUXILIAR, Rol.ADMIN
@@ -206,11 +208,7 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
         f"Venta: {'; '.join(descripciones) or '(sin descripción)'}."
     )
     if sugeridas := [e for e in evidencia if e["cuenta_sugerida"]]:
-        mensaje += " Sugerencia del agente: " + "; ".join(
-            f"línea {e['id_linea']} → {e['cuenta_sugerida']} (similitud {e['similitud']}, confianza "
-            f"{e['confianza'] or 'descartada'})"
-            for e in sugeridas
-        ) + "."
+        mensaje += " Sugerencia del agente: " + "; ".join(_sugerencia(e) for e in sugeridas) + "."
     datos = {
         "numero_factura": transaccion.numero_factura,
         "descripcion_venta": descripciones,
@@ -230,6 +228,15 @@ def causa_transaccion_en_alerta(transaccion: TransaccionEnAlerta) -> Causa:
     )
 
 
+def _sugerencia(evidencia: Mapping[str, Any]) -> str:
+    """'línea 1 → 4145 · TRANSPORTE, ALMACENAMIENTO Y COMUNICACIONES (similitud 0,59, confianza 0,85)'."""
+    nombre = evidencia.get("nombre_cuenta_sugerida")
+    cuenta = f"{evidencia['cuenta_sugerida']}{f' · {nombre}' if nombre else ''}"
+    similitud = cifra(evidencia.get("similitud")) or "sin dato"
+    confianza = cifra(evidencia.get("confianza")) or "descartada"
+    return f"línea {evidencia['id_linea']} → {cuenta} (similitud {similitud}, confianza {confianza})"
+
+
 def resumen_de_evidencia(detalle_lineas) -> list[dict[str, Any]]:
     """Por línea que pasó por la base de conocimiento y el LLM: cuentas consultadas, la sugerida y por qué."""
     resumen = []
@@ -238,13 +245,24 @@ def resumen_de_evidencia(detalle_lineas) -> list[dict[str, Any]]:
         if not evidencia:
             continue
         llm = evidencia.get("llm") or {}
+        sugerida = llm.get("cuenta") or None
+        # La sugerida siempre es una de las recuperadas (si no, se descarta): su nombre está en su fragmento.
+        nombre = next(
+            (
+                nombre_en_fragmento(sugerida, f.get("texto"))
+                for f in evidencia.get("fragmentos", [])
+                if sugerida and f.get("cuenta") == sugerida
+            ),
+            None,
+        )
         resumen.append(
             {
                 "id_linea": linea.get("id_linea"),
                 "cuentas_consultadas": [
                     {"cuenta": f["cuenta"], "similitud": f["similitud"]} for f in evidencia.get("fragmentos", [])
                 ],
-                "cuenta_sugerida": llm.get("cuenta") or None,
+                "cuenta_sugerida": sugerida,
+                "nombre_cuenta_sugerida": nombre,
                 "similitud": evidencia.get("similitud_cuenta_elegida"),
                 "confianza": evidencia.get("confianza_linea"),
                 "justificacion": llm.get("justificacion"),
@@ -274,7 +292,7 @@ def causa_reporte_disponible(reporte: ReporteNotificable) -> Causa:
     """RF06 paso 8: al auxiliar y al contador, el reporte está disponible para verificación."""
     mensaje = (
         f"El reporte {reporte.tipo} n.º {reporte.numero} de la jornada {reporte.fecha_jornada} está disponible "
-        f"para verificación: {reporte.numero_transacciones} transacción(es), valor total {reporte.valor_total}."
+        f"para verificación: {reporte.numero_transacciones} transacción(es), valor total {pesos(reporte.valor_total)}."
     )
     datos = {
         "tipo_reporte": str(reporte.tipo),
