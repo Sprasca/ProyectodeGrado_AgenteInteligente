@@ -7,6 +7,7 @@ from decimal import Decimal
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict
 
+from ...application.carpetas import CarpetaEnEsteEntorno
 from ...application.puertos.catalogo import ReglaGuardada
 from ...domain.enums import (
     Naturaleza,
@@ -15,7 +16,6 @@ from ...domain.enums import (
 )
 from ...domain.jornada import Horario
 from ...domain.notificaciones import Notificacion
-from ...domain.recepcion import CarpetaVigilada
 
 
 class SolicitudCarpeta(BaseModel):
@@ -127,9 +127,11 @@ class UsuarioEdicion(BaseModel):
     email: str | None = None  # "" quita el correo
 
 
-def carpeta_vigilada_respuesta(carpeta: CarpetaVigilada) -> dict:
+def carpeta_vigilada_respuesta(carpeta: CarpetaEnEsteEntorno) -> dict:
+    """ruta: absoluta, como la ve este servidor; relativa: lo que se guarda (relativa a RAIZ_CARPETAS_VIGILADAS)."""
     return {
         "ruta": carpeta.ruta,
+        "relativa": carpeta.relativa,
         "actualizado_por": carpeta.actualizado_por,
         "actualizado_en": carpeta.actualizado_en,
     }

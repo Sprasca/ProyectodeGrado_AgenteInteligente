@@ -12,7 +12,9 @@ from datetime import datetime
 
 @dataclass(frozen=True)
 class CarpetaVigilada:
-    ruta: str  # absoluta, tal como la resolvió el servidor
+    # Relativa a RAIZ_CARPETAS_VIGILADAS ('' es la raíz), para que valga en Docker y en desarrollo con la misma
+    # base. Las guardadas antes de la migración 0016 que no quedaron dentro de la raíz siguen absolutas.
+    ruta: str
     # Quién y cuándo la eligió (None: la de la configuración, DIRECTORIO_ENTRADA).
     actualizado_por: int | None = None
     actualizado_en: datetime | None = None

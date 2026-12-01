@@ -133,7 +133,8 @@ def test_cambiar_la_carpeta_deja_quien_y_cuando(limites, raiz):
     nueva = casos.cambiar_carpeta_vigilada(repositorio, "proveedor", limites, usuario_id=2)
     assert nueva.ruta == str(raiz / "proveedor") and nueva.actualizado_por == 2 and nueva.actualizado_en
     assert casos.carpeta_a_vigilar(repositorio, limites) == raiz / "proveedor"
-    assert casos.historial_carpetas(repositorio) == [nueva]
+    assert casos.historial_carpetas(repositorio, limites) == [nueva]
+    assert repositorio.vigente().ruta == "proveedor"  # se guarda relativa a la raíz
 
 
 def test_una_carpeta_invalida_no_se_guarda(limites):
@@ -326,7 +327,7 @@ def test_web_el_auxiliar_elige_la_carpeta(entorno_web, raiz):
     r = entorno_web.cliente.post("/web/cargar/carpeta", data={"ruta": "proveedor/2026"}, headers=htmx(cabeceras))
     assert r.status_code == 200 and r.headers["HX-Redirect"] == "/web/cargar"
     vigente = entorno_web.carpetas.vigente()
-    assert vigente.ruta == str(raiz / "proveedor" / "2026") and vigente.actualizado_por == USUARIOS[A].id
+    assert vigente.ruta == "proveedor/2026" and vigente.actualizado_por == USUARIOS[A].id  # relativa a la raíz
     pagina = entorno_web.cliente.get("/web/cargar").text
     assert f"La recepción automática ahora vigila {raiz / 'proveedor' / '2026'}" in pagina
     assert "La eligió Auxiliar de Prueba" in pagina and "Historial de la carpeta vigilada" in pagina

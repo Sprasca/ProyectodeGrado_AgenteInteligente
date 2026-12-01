@@ -109,7 +109,7 @@ cp .env.example .env
 uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 uv sync
 docker compose up -d db
-uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0013)
+uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0016)
 uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira cuentas y reglas obsoletas e indexa (RF03)
 ```
 La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
@@ -191,9 +191,11 @@ el explorador muestra `/facturas` y sus subcarpetas: el auxiliar puede elegir un
 en unos segundos: el vigilante revisa la carpeta cada 5 s (en Docker Desktop, los avisos de archivos nuevos de Windows
 no llegan al contenedor; la revisión sí los encuentra).
 
-> **Si antes usó el modo de desarrollo con la misma base:** la carpeta que eligió entonces (una ruta de Windows) queda
-> guardada y dentro de Docker no existe. El vigilante deja un ERROR en su registro y vigila `/facturas`; basta con
-> volver a elegir la carpeta en *Cargar facturas*.
+> **La misma carpeta en los dos modos.** La carpeta elegida se guarda relativa a la raíz: `sede_norte` es
+> `/facturas/sede_norte` en Docker y `C:\FacturasAgente\sede_norte` en el modo de desarrollo si allí
+> `RAIZ_CARPETAS_VIGILADAS=C:/FacturasAgente`. Para que los dos vean lo mismo, la raíz del modo de desarrollo debe ser la
+> misma carpeta que `CARPETA_FACTURAS`. Una carpeta elegida antes de la migración 0016 con una ruta de Windows que no
+> esté dentro de la raíz se ignora con un ERROR en el registro: basta con volver a elegirla en *Cargar facturas*.
 
 **9. Uso diario.**
 | Para | Comando (en la carpeta del proyecto) |
@@ -413,7 +415,7 @@ Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferenci
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
 
-**Qué carpeta se vigila.** El auxiliar la elige en la interfaz web (*Cargar facturas*, con un explorador de carpetas) o con `PUT /recepcion/carpeta`, siempre dentro de `RAIZ_CARPETAS_VIGILADAS` y nunca la de recibidos o no recibidos. Se guarda en la base (tabla `carpeta_vigilada`, con quién la eligió y cuándo) y el vigilante la vuelve a leer en cada revisión: cambia de carpeta en unos segundos, sin reiniciarse, y recibe lo que ya estaba en la nueva. Los archivos procesados siguen yendo a `DIRECTORIO_RECIBIDOS` y `DIRECTORIO_NO_RECIBIDOS`. Sin ninguna elegida se vigila `DIRECTORIO_ENTRADA`. Si la guardada deja de estar permitida (por ejemplo, porque cambió la raíz), el vigilante deja un ERROR y vuelve a `DIRECTORIO_ENTRADA`; si la base no responde, sigue con la que tenía.
+**Qué carpeta se vigila.** El auxiliar la elige en la interfaz web (*Cargar facturas*, con un explorador de carpetas) o con `PUT /recepcion/carpeta`, siempre dentro de `RAIZ_CARPETAS_VIGILADAS` y nunca la de recibidos o no recibidos. Se guarda en la base (tabla `carpeta_vigilada`, con quién la eligió y cuándo) **relativa a `RAIZ_CARPETAS_VIGILADAS`** (vacía si es la raíz misma): cada proceso la ubica con su propia raíz, así que la misma base sirve en la instalación con Docker (raíz `/facturas`) y en el modo de desarrollo (una carpeta de Windows). `GET /recepcion/carpeta` devuelve `ruta` (absoluta, como la ve el servidor) y `relativa` (lo que se guarda). El vigilante la vuelve a leer en cada revisión: cambia de carpeta en unos segundos, sin reiniciarse, y recibe lo que ya estaba en la nueva. Los archivos procesados siguen yendo a `DIRECTORIO_RECIBIDOS` y `DIRECTORIO_NO_RECIBIDOS`. Sin ninguna elegida se vigila `DIRECTORIO_ENTRADA`. Si la guardada deja de estar permitida (por ejemplo, porque cambió la raíz), el vigilante deja un ERROR y vuelve a `DIRECTORIO_ENTRADA`; si la base no responde, sigue con la que tenía. Las guardadas antes de la migración 0016 eran absolutas: la 0016 convierte a relativas las que quedan dentro de la raíz del entorno donde corre, y una absoluta que quede fuera de la raíz de un proceso (o que sea de otro sistema, como `C:/...` dentro del contenedor) se ignora con el mismo ERROR hasta que se elija otra carpeta.
 
 ```bash
 uv run python scripts/recibir_facturas.py            # vigila la carpeta hasta Ctrl+C
