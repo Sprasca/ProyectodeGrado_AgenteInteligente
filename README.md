@@ -96,9 +96,9 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 6. `uv run ruff check .`, `uv run lint-imports`, `uv run pytest` y `uv run pytest -m integracion`.
 
 ## Requisitos
-Hay dos formas de instalarlo:
-- **Con Docker** (para usar el sistema): solo Docker Desktop. Ver *Instalación con Docker en Windows*.
-- **Desarrollo** (para cambiar el código): Python 3.12, [uv](https://docs.astral.sh/uv/) y Docker solo para PostgreSQL con pgvector. Ver *Puesta en marcha*.
+Hay dos formas de correrlo, cada una para una cosa:
+- **Modo de desarrollo: el modo de trabajo del equipo del proyecto.** Python 3.12, [uv](https://docs.astral.sh/uv/) y Docker solo para PostgreSQL con pgvector; la API y el vigilante corren con `uv run` en la máquina. Ver *Puesta en marcha*. Es el mismo de siempre: Docker no lo reemplaza.
+- **Docker: la vía de instalación en otro equipo** (por ejemplo, el de la empresa), sin instalar Python. Solo Docker Desktop. Ver *Instalación con Docker en Windows*.
 
 Las dos usan la misma base (el servicio `db` y su volumen): **no las corra al mismo tiempo**. Las dos usan el puerto 8000 y habría dos vigilantes moviendo los mismos archivos.
 
@@ -119,7 +119,8 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 arrancan con `docker compose up` sin nombrar un servicio. La base escucha solo en este equipo (`127.0.0.1:5432`).
 
 ## Instalación con Docker en Windows
-Para instalar el agente en el computador de la empresa sin instalar Python. Todo corre dentro de Docker: la base de
+Es la vía para instalar el agente en **otro equipo** (por ejemplo, el computador de la empresa) sin instalar Python. El
+trabajo diario del proyecto sigue en el modo de desarrollo (*Puesta en marcha*). Todo corre dentro de Docker: la base de
 datos, la API con la interfaz web y el vigilante de la carpeta de facturas. Los pasos con comandos se escriben en
 **PowerShell** (menú Inicio → escriba *PowerShell* → Enter).
 
