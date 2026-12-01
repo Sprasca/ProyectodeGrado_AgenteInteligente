@@ -794,9 +794,11 @@ Por canal y por tipo de factura (punta a punta, promedio / máximo):
   y los procesa de a uno, así que recibe como máximo un archivo por segundo** (50 archivos juntos: el último, a los
   53 s). Con Groq real, además, la cola avanza al ritmo del plan (24 respuestas 429 reintentadas en la corrida).
 
-**Decisión pendiente (tiempo de punta a punta por la carpeta).** Esperar la estabilidad de todos los archivos
-pendientes a la vez, en lugar de uno por uno, quitaría casi todo ese segundo por archivo sin dejar de esperar a que
-termine la copia. No se cambió en esta fase porque modifica el comportamiento de la recepción (RF01).
+**Capacidad medida del canal de carpeta: un archivo por segundo, unas 3.600 facturas por hora.** Es la espera de
+estabilidad (`RECEPCION_ESPERA_ESTABILIDAD`, 1 s por archivo, de a uno): protege contra procesar un archivo copiado a
+medias (RF01) y se mantiene a propósito. Está muy por encima del volumen del manual ("decenas a cientos de
+transacciones/día"): solo se nota cuando decenas de archivos llegan en el mismo instante, como en esta prueba, y
+entonces el último espera tantos segundos como archivos tenga delante. Por la API no hay esa espera.
 
 ## Facturas reales (`datos_reales/`)
 La carpeta `datos_reales/`, en la raíz del proyecto, guarda las **facturas reales** de la prueba de aceptación con el
