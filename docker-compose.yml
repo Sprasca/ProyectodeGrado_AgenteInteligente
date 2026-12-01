@@ -1,20 +1,88 @@
+# Dos formas de usarlo (ver README):
+#   - Desarrollo: `docker compose up -d db` levanta solo la base; la API y el vigilante corren con uv en la máquina.
+#   - Instalación con Docker: `docker compose up -d` levanta la base, migra y siembra (migrar) y, cuando termina,
+#     la API y el vigilante, con la imagen del Dockerfile.
+# Las claves llegan por el .env (env_file), nunca en la imagen. Las variables ${...} también se leen del .env.
+
+# Lo común a migrar, api y vigilante: la misma imagen y las rutas como las ven los contenedores. Solo migrar la
+# construye (build); api y vigilante usan esa imagen sin buscarla en internet (pull_policy: never). Construirla
+# desde los tres servicios a la vez hace chocar las tres construcciones.
+x-agente: &agente
+  image: agente-puc:local
+  pull_policy: never
+  env_file: .env
+  environment: &entorno
+    # Dentro de Docker la base es el servicio db (en .env, DATABASE_URL apunta a localhost para el desarrollo).
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agente}:${POSTGRES_PASSWORD:-agente}@db:5432/${POSTGRES_DB:-agente}
+    FUENTE_CATALOGO: bd
+    EMBEDDINGS_CACHE: /app/.cache/fastembed
+    # La carpeta de facturas del equipo (CARPETA_FACTURAS) se monta en /facturas: es lo que ven la API y el
+    # vigilante. En la interfaz web se elige una carpeta dentro de /facturas, no una ruta de Windows.
+    DIRECTORIO_FACTURAS: /facturas
+    DIRECTORIO_ENTRADA: /facturas
+    RAIZ_CARPETAS_VIGILADAS: /facturas
+    DIRECTORIO_RECIBIDOS: /facturas/recibidos
+    DIRECTORIO_NO_RECIBIDOS: /facturas/no_recibidos
+  volumes:
+    - ${CARPETA_FACTURAS:-./entrada}:/facturas
+
 services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: agente
-      POSTGRES_PASSWORD: agente
-      POSTGRES_DB: agente
+      POSTGRES_USER: ${POSTGRES_USER:-agente}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agente}
+      POSTGRES_DB: ${POSTGRES_DB:-agente}
     ports:
-      - "5432:5432"
+      # Solo desde este equipo (la API de Docker llega por la red interna; el desarrollo, por localhost).
+      - "127.0.0.1:${PUERTO_DB:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agente -d agente"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  # Aplica las migraciones y sincroniza el catálogo PUC (e indexa la base de conocimiento), y termina.
+  migrar:
+    <<: *agente
+    build: .
+    pull_policy: build
+    command: ["sh", "-c", "alembic upgrade head && python scripts/sembrar_puc.py --sincronizar"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  api:
+    <<: *agente
+    ports:
+      - "${PUERTO_API:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrar:
+        condition: service_completed_successfully
+    # El healthcheck de la imagen: GET /salud (200 solo si la base responde).
+    restart: unless-stopped
+
+  # Recepción automática (RF01), cierre diario (RF06) y trabajador de la cola del LLM.
+  vigilante:
+    <<: *agente
+    command: ["python", "scripts/recibir_facturas.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrar:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: unless-stopped
 
 volumes:
   pgdata:
