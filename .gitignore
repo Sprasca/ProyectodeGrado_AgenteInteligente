@@ -12,6 +12,10 @@ docs/manual/
 entrada/*
 !entrada/.gitkeep
 
+# Facturas reales de la prueba de aceptación con el contador: el repositorio es público, nunca se suben.
+datos_reales/*
+!datos_reales/.gitkeep
+
 # Volcados de la base de datos (pg_dump): pueden contener datos reales.
 *.dump
 

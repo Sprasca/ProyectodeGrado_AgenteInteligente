@@ -124,6 +124,15 @@ class Settings:
         self.recepcion_espera_estabilidad = _segundos(
             obtener("RECEPCION_ESPERA_ESTABILIDAD", "1"), "RECEPCION_ESPERA_ESTABILIDAD"
         )
+        # Docker Desktop en Windows no entrega al contenedor los eventos del sistema de archivos de una carpeta de
+        # Windows montada: con VIGILANTE_SONDEO=true el vigilante usa el observador por sondeo de watchdog, que
+        # revisa la carpeta cada VIGILANTE_SONDEO_SEGUNDOS. Falso por defecto: el modo de desarrollo usa los eventos.
+        self.vigilante_sondeo = _booleano(obtener("VIGILANTE_SONDEO", "false"), "VIGILANTE_SONDEO")
+        self.vigilante_sondeo_segundos = _segundos(
+            obtener("VIGILANTE_SONDEO_SEGUNDOS", "2"), "VIGILANTE_SONDEO_SEGUNDOS"
+        )
+        if self.vigilante_sondeo_segundos <= 0:
+            raise ValueError("VIGILANTE_SONDEO_SEGUNDOS debe ser un número de segundos mayor que 0.")
 
         # Clasificación inteligente (RF03): base de conocimiento del PUC con embeddings locales (pgvector).
         self.embeddings_modelo = obtener(

@@ -133,6 +133,19 @@ def repositorio_usuarios() -> RepositorioUsuarios:
     return RepositorioUsuariosSQL(fabrica_compartida())
 
 
+def base_responde() -> bool:
+    """¿PostgreSQL (DATABASE_URL) responde a SELECT 1? Lo usa GET /salud (healthcheck del contenedor de la API)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        with fabrica_compartida()() as sesion:
+            sesion.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return False
+    return True
+
+
 # --- procesos: cola del LLM, recepción, cierre, correo e indexación -------------------------------------------
 
 

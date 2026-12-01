@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 7C (rediseño visual de la interfaz web) En Pruebas
+## Estado: Fase 8 (calidad y despliegue: Docker y prueba de carga) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -26,6 +26,8 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
 | Interfaz web por rol (Jinja2 y htmx) en `/web`: alertas y revisión en tres pasos, factura legible, cuadre en pantalla, jornada, carga de facturas, reportes, auditoría (RF08), reglas, horario, usuarios y bandeja (ver *Interfaz web*) | Listo, con pruebas |
 | Arquitectura limpia: puertos de la aplicación, raíz de composición, API por routers, vigilante como adaptador de entrada y reglas de dependencia verificadas con import-linter (ver *Arquitectura*) | Listo, con las mismas pruebas de antes |
+| Prueba de carga (`scripts/prueba_carga.py`): N facturas a la vez por la API y la carpeta, con un LLM falso o Groq real, sobre una base temporal (ver *Prueba de carga*) | Listo, con pruebas unitarias y de integración; medida |
+| Despliegue con Docker: una imagen para la API, el vigilante y la migración, `docker-compose.yml` con la base, la migración, la API (con healthcheck) y el vigilante, y la carpeta de facturas montada (ver *Instalación con Docker en Windows*) | Listo, verificado desde cero; la imagen se construye en el CI |
 | Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
 > El catálogo de `data/puc/` es una **semilla** de cuentas de ingresos por ventas, **definida por el experto contable** del proyecto. **No corresponde en su totalidad al Decreto 2650 de 1993**: varias cuentas no existen en el decreto y otras existen con otro significado (ver *Catálogo del experto contable y Decreto 2650*). Por decisión del equipo se mantiene como lo definió el experto; alinearlo con el decreto queda como posible trabajo futuro. Las facturas de `tests/fixtures/` son sintéticas, no documentos reales. La carpeta de facturas almacena documentos sintéticos y reales que se usan como ejemplo para las pruebas.
@@ -94,8 +96,11 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 6. `uv run ruff check .`, `uv run lint-imports`, `uv run pytest` y `uv run pytest -m integracion`.
 
 ## Requisitos
-- Python 3.12 y [uv](https://docs.astral.sh/uv/)
-- Docker (para PostgreSQL con pgvector)
+Hay dos formas de correrlo, cada una para una cosa:
+- **Modo de desarrollo: el modo de trabajo del equipo del proyecto.** Python 3.12, [uv](https://docs.astral.sh/uv/) y Docker solo para PostgreSQL con pgvector; la API y el vigilante corren con `uv run` en la máquina. Ver *Puesta en marcha*. Es el mismo de siempre: Docker no lo reemplaza.
+- **Docker: la vía de instalación en otro equipo** (por ejemplo, el de la empresa), sin instalar Python. Solo Docker Desktop. Ver *Instalación con Docker en Windows*.
+
+Las dos usan la misma base (el servicio `db` y su volumen): **no las corra al mismo tiempo**. Las dos usan el puerto 8000 y habría dos vigilantes moviendo los mismos archivos.
 
 ## Puesta en marcha
 ```bash
@@ -104,16 +109,136 @@ cp .env.example .env
 uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 uv sync
 docker compose up -d db
-uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0013)
+uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0016)
 uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira cuentas y reglas obsoletas e indexa (RF03)
 ```
 La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
 pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scripts/indexar_puc.py` después.
 
+`docker compose up -d db` levanta **solo la base**, como siempre: la API, el vigilante y la migración de Docker solo
+arrancan con `docker compose up` sin nombrar un servicio. La base escucha solo en este equipo (`127.0.0.1:5432`).
+
+## Instalación con Docker en Windows
+Es la vía para instalar el agente en **otro equipo** (por ejemplo, el computador de la empresa) sin instalar Python. El
+trabajo diario del proyecto sigue en el modo de desarrollo (*Puesta en marcha*). Todo corre dentro de Docker: la base de
+datos, la API con la interfaz web y el vigilante de la carpeta de facturas. Los pasos con comandos se escriben en
+**PowerShell** (menú Inicio → escriba *PowerShell* → Enter).
+
+**1. Instalar Docker Desktop.**
+1. Descárguelo de https://www.docker.com/products/docker-desktop/ (botón *Download for Windows*) e instálelo con las
+   opciones que trae marcadas (usa WSL 2). Si lo pide, reinicie el computador.
+2. Abra Docker Desktop y espere a que abajo a la izquierda diga **Engine running**. La primera vez puede pedir aceptar
+   los términos; no hace falta crear una cuenta.
+3. En *Settings → General*, deje marcado **Start Docker Desktop when you sign in to your computer**, para que el agente
+   arranque solo al encender el equipo.
+
+**2. Descargar el proyecto.** En GitHub, botón verde **Code → Download ZIP**. Descomprímalo en una carpeta fija, por
+ejemplo `C:\AgenteContable` (que adentro estén `docker-compose.yml`, `Dockerfile` y `.env.example`).
+
+**3. Crear la carpeta de las facturas**, la que llenará el sistema de facturación electrónica. Por ejemplo
+`C:\FacturasAgente`. Adentro, el agente crea `recibidos` y `no_recibidos`.
+
+**4. Crear el archivo de configuración `.env`.**
+1. En PowerShell, vaya a la carpeta del proyecto y copie el ejemplo:
+   ```powershell
+   cd C:\AgenteContable
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+2. En el Bloc de notas, cambie estas líneas y guarde:
+   - `JWT_SECRETO=` seguido de un texto largo y aleatorio. Genérelo con este comando en PowerShell y pegue lo que
+     imprime (sin espacios):
+     ```powershell
+     $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+     ```
+   - `GROQ_API_KEY=` seguido de la clave de Groq (https://console.groq.com/keys). Sin ella, las facturas que ninguna
+     regla clasifica quedan en alerta sin sugerencia.
+   - Al final, en `# CARPETA_FACTURAS=...`, borre el `#` y ponga la carpeta del paso 3 con `/`:
+     `CARPETA_FACTURAS=C:/FacturasAgente`.
+   - Opcional, **antes del primer arranque**: quite el `#` de `POSTGRES_PASSWORD=` y ponga una contraseña para la base. Cambiarla después
+     no cambia la de una base ya creada. Las demás variables pueden quedar como vienen (ver *Configuración*).
+   - Si los usuarios abrirán la interfaz desde **otros computadores** de la oficina por `http://` (no `localhost`),
+     ponga `SESION_WEB_COOKIE_SEGURA=false`; si no, el navegador no guarda la sesión.
+
+   El archivo `.env` tiene las claves: **nunca lo comparta ni lo suba a internet**. No entra en la imagen de Docker.
+
+**5. Arrancar.** En PowerShell, en la carpeta del proyecto:
+```powershell
+docker compose up -d
+```
+La primera vez construye la imagen (unos minutos y unos 0,7 GB de descarga, incluido el modelo de embeddings), crea la
+base, la migra, carga el catálogo PUC y lo indexa. Luego arrancan la API y el vigilante. Para ver que todo está bien:
+```powershell
+docker compose ps
+```
+`db` y `api` deben decir **healthy**, `vigilante` **Up** y `migrar` **Exited (0)**: terminó su trabajo. Si `api` no
+llega a *healthy*, vea el paso 9.
+
+**6. Crear el primer usuario** (un ADMIN, que luego crea los demás desde la interfaz web). Pide la contraseña dos
+veces y no la muestra:
+```powershell
+docker compose run --rm api python scripts/crear_usuario.py admin --nombre-completo "Nombre Apellido" --rol ADMIN
+```
+
+**7. Abrir la interfaz:** http://localhost:8000/web en el navegador. Desde otro computador de la red:
+`http://<nombre o IP de este equipo>:8000/web` (puede que haya que permitir el puerto 8000 en el firewall de Windows).
+
+**8. La carpeta que vigila el agente.** Dentro de Docker, la carpeta del paso 3 se llama **`/facturas`**: la API y el
+vigilante no ven las rutas de Windows (`C:\...`). Por eso `RAIZ_CARPETAS_VIGILADAS` y `DIRECTORIO_ENTRADA` valen
+`/facturas` (los fija `docker-compose.yml`; lo que diga el `.env` para ellas no aplica en Docker). En *Cargar facturas*,
+el explorador muestra `/facturas` y sus subcarpetas: el auxiliar puede elegir una de ellas, por ejemplo
+`/facturas/sede_norte`, que en Windows es `C:\FacturasAgente\sede_norte`. Para vigilar otra carpeta del equipo, cambie
+`CARPETA_FACTURAS` en el `.env` y vuelva a ejecutar `docker compose up -d`. Una factura copiada a la carpeta se recibe
+en unos segundos: en Docker Desktop sobre Windows, una carpeta de Windows montada en el contenedor no entrega los
+eventos del sistema de archivos que usa el vigilante, así que `docker-compose.yml` activa `VIGILANTE_SONDEO` en el
+servicio `vigilante`: revisa la carpeta por sondeo cada 2 s (`VIGILANTE_SONDEO_SEGUNDOS`, que se puede cambiar en el
+`.env`).
+
+> **La misma carpeta en los dos modos.** La carpeta elegida se guarda relativa a la raíz: `sede_norte` es
+> `/facturas/sede_norte` en Docker y `C:\FacturasAgente\sede_norte` en el modo de desarrollo si allí
+> `RAIZ_CARPETAS_VIGILADAS=C:/FacturasAgente`. Para que los dos vean lo mismo, la raíz del modo de desarrollo debe ser la
+> misma carpeta que `CARPETA_FACTURAS`. Una carpeta elegida antes de la migración 0016 con una ruta de Windows que no
+> esté dentro de la raíz se ignora con un ERROR en el registro: basta con volver a elegirla en *Cargar facturas*.
+
+**9. Uso diario.**
+| Para | Comando (en la carpeta del proyecto) |
+|---|---|
+| Ver el estado | `docker compose ps` |
+| Ver los registros de la API o del vigilante | `docker compose logs -f api` o `docker compose logs -f vigilante` (Ctrl+C para salir) |
+| Detener el agente | `docker compose stop` |
+| Volver a arrancarlo | `docker compose up -d` |
+| Actualizar a una versión nueva | Reemplace los archivos del proyecto (conserve el `.env`) y ejecute `docker compose up -d`: reconstruye la imagen y migra la base |
+| Copia de seguridad de la base | `docker compose exec db pg_dump -U agente -Fc agente > respaldo.dump` (guárdela fuera del proyecto: puede tener datos reales) |
+
+`docker compose down` borra los contenedores pero **conserva la base**. **`docker compose down -v` borra también la
+base de datos con todas las transacciones**: no lo use salvo que quiera empezar de cero.
+
+**Puertos.** Si el 8000 o el 5432 ya están ocupados, agregue al `.env` `PUERTO_API=8080` o `PUERTO_DB=5433`.
+
+**Qué hay en la imagen** ([Dockerfile](Dockerfile)): `python:3.12-slim`, las dependencias instaladas con uv desde
+`uv.lock` (sin las de desarrollo), el código, las migraciones, los scripts, `data/puc` y el modelo de embeddings, que
+se descarga al construir para que el sistema arranque sin internet. Corre con un usuario sin privilegios (`agente`).
+Ocupa unos 715 MB (366 MB comprimida). [.dockerignore](.dockerignore) es la lista de lo que entra: nunca `.env`,
+copias de la base, `entrada/`, `datos_reales/`, `docs/` ni la copia descargada del Decreto 2650. Los servicios de
+[docker-compose.yml](docker-compose.yml):
+
+| Servicio | Qué hace | Arranca cuando |
+|---|---|---|
+| `db` | PostgreSQL 16 con pgvector (volumen `pgdata`) | Siempre |
+| `migrar` | `alembic upgrade head` y `scripts/sembrar_puc.py --sincronizar` (que indexa la base de conocimiento), y termina | La base está sana |
+| `api` | API, interfaz web y trabajador de la cola del LLM. Healthcheck: `GET /salud` cada 30 s | La base está sana y `migrar` terminó bien |
+| `vigilante` | Recepción automática (RF01), cierre diario (RF06) y trabajador de la cola del LLM | Igual que `api` |
+
+`api` y `vigilante` se reinician solos si fallan o si se reinicia el equipo. Dentro de Docker, `DATABASE_URL` apunta al
+servicio `db` aunque el `.env` diga `localhost` (el `.env` sirve igual para los dos modos).
+
 ### Configuración (`.env`)
 | Variable | Para qué sirve |
 |---|---|
-| `DATABASE_URL` | Conexión a PostgreSQL |
+| `DATABASE_URL` | Conexión a PostgreSQL (modo de desarrollo; en Docker la arma `docker-compose.yml` con el servicio `db`) |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Usuario, contraseña y base del servicio `db` de Docker (`agente` por defecto). Si los cambia, cambie también `DATABASE_URL` para el modo de desarrollo |
+| `CARPETA_FACTURAS` | Solo Docker: carpeta del equipo que se monta en `/facturas` en la API y el vigilante (por defecto, `./entrada`) |
+| `PUERTO_API`, `PUERTO_DB` | Solo Docker: puertos del equipo para la API (8000) y la base (5432) |
 | `JWT_SECRETO` | Firma de los tokens. **Obligatorio**: sin él (o con menos de 32 caracteres) la API no arranca |
 | `JWT_MINUTOS` | Vigencia del token, en minutos (60 por defecto) |
 | `FUENTE_CATALOGO` | `bd` (por defecto) o `csv` (ver abajo) |
@@ -127,6 +252,7 @@ pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scr
 | `DIRECTORIO_RECIBIDOS`, `DIRECTORIO_NO_RECIBIDOS` | Adónde mueve la recepción automática los archivos procesados y los que fallan (por defecto, `recibidos/` y `no_recibidos/` dentro de `DIRECTORIO_ENTRADA`) |
 | `RECEPCION_REINTENTOS`, `RECEPCION_ESPERA_INICIAL` | Reintentos ante una causa temporal (3) y espera antes del primero, en segundos (1); la espera se duplica en cada reintento |
 | `RECEPCION_ESPERA_ESTABILIDAD` | Segundos que un archivo debe dejar de cambiar para considerar terminada su copia (1) |
+| `VIGILANTE_SONDEO`, `VIGILANTE_SONDEO_SEGUNDOS` | `false` (por defecto): el vigilante se entera de los archivos nuevos por los eventos del sistema de archivos (watchdog). `true`: usa el observador por sondeo de watchdog (`PollingObserver`), que revisa la carpeta cada `VIGILANTE_SONDEO_SEGUNDOS` (2). Hace falta en Docker Desktop sobre Windows, que no entrega al contenedor los eventos de una carpeta de Windows montada; `docker-compose.yml` lo activa en el servicio `vigilante` |
 | `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CONTRASENA`, `SMTP_REMITENTE`, `SMTP_SEGURIDAD` | Correo de las notificaciones, **opcional**. Solo se activa con `SMTP_HOST` y `SMTP_REMITENTE`; sin ellos, solo la bandeja y ningún error. `SMTP_SEGURIDAD`: `starttls` (por defecto), `ssl` o `ninguna` |
 | `CORREO_INTENTOS`, `CORREO_ESPERA_INICIAL` | Intentos por correo (3) y espera antes del segundo, en segundos (60); la espera se duplica en cada intento |
 | `TAMANO_MAXIMO_DOCUMENTO_MB` | Tamaño máximo de un documento de factura, en MB (10). En la API, uno mayor responde **413** |
@@ -293,7 +419,7 @@ Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferenci
 ## Recepción automática de facturas (RF01)
 El sistema de facturación deja las facturas validadas por la DIAN en `DIRECTORIO_ENTRADA`; el agente las detecta y las procesa sin intervención humana.
 
-**Qué carpeta se vigila.** El auxiliar la elige en la interfaz web (*Cargar facturas*, con un explorador de carpetas) o con `PUT /recepcion/carpeta`, siempre dentro de `RAIZ_CARPETAS_VIGILADAS` y nunca la de recibidos o no recibidos. Se guarda en la base (tabla `carpeta_vigilada`, con quién la eligió y cuándo) y el vigilante la vuelve a leer en cada revisión: cambia de carpeta en unos segundos, sin reiniciarse, y recibe lo que ya estaba en la nueva. Los archivos procesados siguen yendo a `DIRECTORIO_RECIBIDOS` y `DIRECTORIO_NO_RECIBIDOS`. Sin ninguna elegida se vigila `DIRECTORIO_ENTRADA`. Si la guardada deja de estar permitida (por ejemplo, porque cambió la raíz), el vigilante deja un ERROR y vuelve a `DIRECTORIO_ENTRADA`; si la base no responde, sigue con la que tenía.
+**Qué carpeta se vigila.** El auxiliar la elige en la interfaz web (*Cargar facturas*, con un explorador de carpetas) o con `PUT /recepcion/carpeta`, siempre dentro de `RAIZ_CARPETAS_VIGILADAS` y nunca la de recibidos o no recibidos. Se guarda en la base (tabla `carpeta_vigilada`, con quién la eligió y cuándo) **relativa a `RAIZ_CARPETAS_VIGILADAS`** (vacía si es la raíz misma): cada proceso la ubica con su propia raíz, así que la misma base sirve en la instalación con Docker (raíz `/facturas`) y en el modo de desarrollo (una carpeta de Windows). `GET /recepcion/carpeta` devuelve `ruta` (absoluta, como la ve el servidor) y `relativa` (lo que se guarda). El vigilante la vuelve a leer en cada revisión: cambia de carpeta en unos segundos, sin reiniciarse, y recibe lo que ya estaba en la nueva. Los archivos procesados siguen yendo a `DIRECTORIO_RECIBIDOS` y `DIRECTORIO_NO_RECIBIDOS`. Sin ninguna elegida se vigila `DIRECTORIO_ENTRADA`. Si la guardada deja de estar permitida (por ejemplo, porque cambió la raíz), el vigilante deja un ERROR y vuelve a `DIRECTORIO_ENTRADA`; si la base no responde, sigue con la que tenía. Las guardadas antes de la migración 0016 eran absolutas: la 0016 convierte a relativas las que quedan dentro de la raíz del entorno donde corre, y una absoluta que quede fuera de la raíz de un proceso (o que sea de otro sistema, como `C:/...` dentro del contenedor) se ignora con el mismo ERROR hasta que se elija otra carpeta.
 
 ```bash
 uv run python scripts/recibir_facturas.py            # vigila la carpeta hasta Ctrl+C
@@ -340,7 +466,7 @@ curl http://127.0.0.1:8000/usuarios -H "Authorization: Bearer eyJ..."
 ```
 En http://127.0.0.1:8000/docs el botón **Authorize** pide usuario y contraseña y envía el token en cada llamada.
 
-Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
+Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. **`GET /salud` es una excepción a propósito**: la usa el healthcheck del contenedor de la API (ver *Instalación con Docker*), que no tiene sesión; responde solo `{"estado": "ok"}` si la base responde a `SELECT 1`, o **503** con `{"estado": "no disponible"}`, sin detalles del error. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
 
 ### Permisos por rol
 Qué puede hacer cada rol está en un solo lugar, compartido por la API y la interfaz web: [src/agente/application/permisos.py](src/agente/application/permisos.py). Qué permiso exige cada ruta: [src/agente/interfaces/api/permisos.py](src/agente/interfaces/api/permisos.py) y, para las pantallas, [src/agente/interfaces/web/permisos.py](src/agente/interfaces/web/permisos.py).
@@ -358,6 +484,7 @@ Qué puede hacer cada rol está en un solo lugar, compartido por la API y la int
 | Usuarios: `GET`, `POST` y `PUT /usuarios` (crear, desactivar, cambiar rol y correo) | | | ✓ |
 | Notificaciones: ver, contar y marcar como leídas **las propias** (`/notificaciones...`) | ✓ | ✓ | ✓ |
 | Atender a mano **las propias** que no se resuelven solas (`POST /notificaciones/{id}/atender`) | ✓ | ✓ | ✓ |
+| Comprobar que la API y la base responden (`GET /salud`). **Excepción: sin sesión**, para el healthcheck del contenedor; no devuelve datos | Sin token | Sin token | Sin token |
 
 ## Interfaz web
 La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con el comando de siempre (`uv run uvicorn agente.api.main:app --reload`); `/` lleva allí. Se entra con el mismo usuario y contraseña de la API y cada rol ve sus pantallas. Usa los mismos casos de uso que la API, con las mismas reglas y los mismos permisos; las pantallas solo presentan.
@@ -404,7 +531,7 @@ Documentación interactiva en http://127.0.0.1:8000/docs.
 
 | Método y ruta | Descripción |
 |---|---|
-| `GET /salud` | Comprobación de vida (sin token) |
+| `GET /salud` | Comprobación de vida (sin token): `{"estado": "ok"}` si la base responde a `SELECT 1`; si no, **503** sin detalles. La usa el healthcheck del contenedor |
 | `POST /auth/token` | Inicio de sesión (OAuth2 con contraseña): devuelve el token JWT |
 | `POST /facturas/clasificar?usar_nlp=true&guardar=true` | Clasifica un `.xml` o `.pdf`. Con `guardar=true` lo registra con el **documento original** (canal `api`) y devuelve su `id`. Número, **CUFE** o archivo (**SHA-256**) repetido → **409**; más grande que `TAMANO_MAXIMO_DOCUMENTO_MB` → **413**; cuenta no sembrada → **409**; base caída → **503**. Una factura sin número recibe `SIN-NUMERO-xxxxxxxx` y queda `EN_ALERTA` |
 | `POST /carpeta/procesar` | Clasifica los archivos de una carpeta dentro de `DIRECTORIO_ENTRADA` (no guarda). Con `recursivo=true` omite `recibidos/` y `no_recibidos/` |
@@ -597,6 +724,95 @@ Al crear o editar una regla:
 - **422** con la lista `errores` si el código está vacío o repetido, no hay palabras clave, o la cuenta no existe o no es de clase 4 con naturaleza CREDITO.
 - **409** con la lista `advertencias` si alguna palabra clave ya está en **otra regla activa que apunta a una cuenta distinta** (y con cuál choca). En ese caso **no se guarda**; para guardarla de todas formas repita la solicitud con `confirmar=true`, y las advertencias quedan en el historial.
 
+## Prueba de carga (Fase 8)
+El manual pide (2.3.4, p. 32) clasificar cada transacción en **menos de 3 s**, "medido desde la recepción de la
+factura hasta la emisión de la clasificación propuesta", y soportar el volumen diario de una MiPyme del Grupo 2
+("decenas a cientos de transacciones/día") sin pasar de ese umbral. [scripts/prueba_carga.py](scripts/prueba_carga.py)
+envía N facturas **a la vez**, la mitad por la API y la otra mitad copiándolas a la carpeta vigilada, y mide:
+
+- **Procesamiento** (`duracion_clasificacion_ms`): el criterio de 3 s que ya aplica el sistema (ver *Clasificación
+  inteligente*, Tiempo): de la factura leída a la clasificación propuesta, sin la espera en la cola del LLM.
+- **Tiempo en cola** (`duracion_cola_ms`): lo que esperó una factura con LLM su turno en la cola.
+- **Punta a punta**: desde el envío (la subida HTTP o el archivo en la carpeta) hasta el evento `CLASIFICADA`. Incluye
+  la subida, la espera de estabilidad de la carpeta (`RECEPCION_ESPERA_ESTABILIDAD`, 1 s), la recepción, que procesa
+  los archivos de la carpeta de a uno, y la cola del LLM.
+- **Facturas por minuto**: las clasificadas, entre el primer envío y la última clasificación; los **errores** (HTTP,
+  archivos en `no_recibidos/`, facturas sin registrar o sin clasificar) y las que salieron de la cola sin sugerencia.
+
+Corre sobre una **base temporal** (como `medir_clasificacion.py --cola`), migrada, sembrada e indexada con el modelo de
+embeddings real, que se borra al terminar: la base de trabajo no se toca. Dentro del mismo proceso arranca la API real
+(uvicorn en un puerto libre), el vigilante real sobre una carpeta temporal y un trabajador de la cola del LLM, todo a
+través de la composición. Las facturas se generan desde `facturas/factura_comercio_contado.xml`, todas distintas
+(número, adquirente, valor e IVA, descripción): las de "solo reglas" llevan una palabra clave de una regla activa; las
+del LLM, una descripción que ninguna regla reconoce. Dos modos de LLM:
+
+- **Falso** (`--llm falso`, por defecto): responde la cuenta más parecida de las recuperadas después de `--latencia`
+  segundos (1,1 s por defecto: el promedio medido con Groq en la Fase 6A). Mide la capacidad del sistema sin el límite
+  del proveedor.
+- **Groq real** (`--llm groq`): mide el sistema completo con el plan actual. Gasta tokens de `GROQ_API_KEY`.
+
+```bash
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0              # solo reglas
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0.3            # mezcladas, LLM falso de 1,1 s
+uv run python scripts/prueba_carga.py --n 300 --fraccion-llm 0.3
+uv run python scripts/prueba_carga.py --n 100 --fraccion-llm 0.3 --llm groq # Groq real
+```
+Requisitos: la base levantada (`docker compose up -d db`), las dependencias de desarrollo (`uv sync`: usa httpx), el
+modelo de embeddings descargado (`.cache/fastembed`) y,
+para `--llm groq`, `GROQ_API_KEY`. Las pruebas automáticas del script (`tests/unit/test_prueba_carga.py` y
+`tests/integracion/test_prueba_carga.py`) usan embeddings falsos y el LLM falso: nunca descargan el modelo ni llaman a
+Groq.
+
+### Resultados (30 de noviembre de 2026)
+En el equipo de desarrollo (Windows 11, la base en Docker Desktop, la API y el vigilante con `uv run`), con
+`RECEPCION_ESPERA_ESTABILIDAD=1`, el vigilante revisando cada 5 s y la mitad de las facturas por cada canal. **Qué
+escenario se midió con qué modo:**
+
+| Escenario | Modo del LLM | Clasificadas | Facturas por minuto | Errores | Procesamiento: promedio / p95 / máximo | Más de 3 s (procesamiento) | Punta a punta: promedio / p95 / máximo | Más de 3 s (punta a punta) |
+|---|---|---:|---:|---:|---|---:|---|---:|
+| 100 solo reglas | Ninguno (no consulta al LLM: vale para los dos modos) | 100 de 100 | 112 | 0 | 0,28 / 0,71 / 0,91 s | 0 | 14,69 / 48,33 / 53,57 s | 49 |
+| 100 mezcladas (30 % con LLM) | LLM falso de 1,1 s | 100 de 100 | 111 | 0 | 0,45 / 1,16 / 1,17 s | 0 | 17,07 / 50,45 / 54,02 s | 64 |
+| 300 mezcladas (30 % con LLM) | LLM falso de 1,1 s | 300 de 300 | 113 | 0 | 0,39 / 1,15 / 1,23 s | 0 | 47,60 / 144,36 / 159,88 s | 203 |
+| 100 mezcladas (30 % con LLM) | Groq real (`openai/gpt-oss-20b`, plan gratuito) | 100 de 100 | 36 | 0 | 0,49 / 1,55 / 2,13 s | 0 | 30,18 / 129,93 / 164,49 s | 64 |
+
+El escenario de 300 mezcladas no se corrió con Groq real: no aporta información nueva (el plan gratuito atiende unas
+11 facturas con LLM por minuto, Fase 6A) y gasta el límite diario de tokens de la clave.
+
+Por canal y por tipo de factura (punta a punta, promedio / máximo):
+
+| Escenario | Por la API | Por la carpeta | Solo reglas | Con LLM | Tiempo en cola del LLM (promedio / máximo) |
+|---|---|---|---|---|---|
+| 100 solo reglas | 1,56 / 1,82 s | 27,82 / 53,57 s | 14,69 / 53,57 s | - | - |
+| 100 mezcladas, LLM falso | 4,35 / 20,21 s | 29,79 / 54,02 s | 13,72 / 54,02 s | 24,88 / 53,93 s | 6,92 / 17,73 s |
+| 300 mezcladas, LLM falso | 10,42 / 55,66 s | 84,77 / 159,88 s | 40,28 / 156,78 s | 64,68 / 159,88 s | 19,98 / 51,47 s |
+| 100 mezcladas, Groq real | 6,59 / 54,70 s | 53,76 / 164,49 s | 14,54 / 51,99 s | 66,65 / 164,49 s | 51,12 / 108,90 s |
+
+**Lectura.**
+- **El procesamiento cumple los 3 s en todos los escenarios**, también con 300 facturas a la vez y con Groq real
+  (máximo 2,13 s). Es el criterio que ya implementaba el sistema: sin la espera en la cola.
+- **El volumen de una MiPyme del Grupo 2 se atiende sin errores**: 300 facturas a la vez (más que un día típico, que
+  llega repartido) quedaron clasificadas en 2 min 40 s, ninguna se perdió ni salió de la cola por sus límites. Con
+  Groq real, 1 de las 30 facturas con LLM quedó en alerta sin sugerencia (no por la cola: en el log no hubo avisos de
+  la cola; el informe del script ahora dice el motivo de cada una).
+- **De punta a punta, con todas llegando en el mismo instante, sí se pasa de 3 s.** Por la API, las facturas solo con
+  reglas tardan 1,8 s como máximo; lo que espera es la cola del LLM (en orden de llegada, una consulta a la vez) y,
+  sobre todo, **la carpeta: la recepción espera `RECEPCION_ESPERA_ESTABILIDAD` (1 s) por cada archivo antes de leerlo
+  y los procesa de a uno, así que recibe como máximo un archivo por segundo** (50 archivos juntos: el último, a los
+  53 s). Con Groq real, además, la cola avanza al ritmo del plan (24 respuestas 429 reintentadas en la corrida).
+
+**Capacidad medida del canal de carpeta: un archivo por segundo, unas 3.600 facturas por hora.** Es la espera de
+estabilidad (`RECEPCION_ESPERA_ESTABILIDAD`, 1 s por archivo, de a uno): protege contra procesar un archivo copiado a
+medias (RF01) y se mantiene a propósito. Está muy por encima del volumen del manual ("decenas a cientos de
+transacciones/día"): solo se nota cuando decenas de archivos llegan en el mismo instante, como en esta prueba, y
+entonces el último espera tantos segundos como archivos tenga delante. Por la API no hay esa espera.
+
+## Facturas reales (`datos_reales/`)
+La carpeta `datos_reales/`, en la raíz del proyecto, guarda las **facturas reales** de la prueba de aceptación con el
+contador (que por ahora se hace a mano). **Nunca se suben al repositorio, porque es público**: tienen NIT, nombres y
+valores de clientes reales. `.gitignore` la excluye entera menos `datos_reales/.gitkeep` (para que exista al clonar), y
+`.dockerignore` la deja fuera de la imagen. Antes de un commit, `git status` no debe mostrar nada dentro de ella; si
+alguna vez aparece, no la agregue. Las facturas de `tests/fixtures/` y `facturas/` siguen siendo las de las pruebas.
+
 ## Pruebas
 ```bash
 uv run pytest                    # unitarias: no requieren red, Groq, el modelo de embeddings ni PostgreSQL
@@ -605,7 +821,7 @@ uv run pytest -m integracion     # integración contra PostgreSQL real (DATABASE
 `tests/conftest.py` importa `agente.composicion`, igual que la API y el vigilante, para que los casos de uso tengan sus dependencias por defecto. Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). **Ninguna prueba descarga el modelo de embeddings ni llama a Groq, ni arranca el trabajador de la cola por su cuenta** (`COLA_LLM_TRABAJADOR=false`; las de la cola usan un Groq falso y un reloj falso, y las de PostgreSQL ponen a competir dos trabajadores): `tests/conftest.py` reemplaza el contexto de la clasificación inteligente (embeddings falsos y deterministas, un LLM que falla) y el generador por defecto (falla si algo intenta usar el modelo real). Las pruebas que necesitan otro contexto lo inyectan. Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
 
 ## Integración continua
-Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
+Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un segundo job, en paralelo, **construye la imagen del Dockerfile** sin publicarla y comprueba que la aplicación se importa dentro de ella; la construye con `DESCARGAR_MODELO=false`, porque el CI nunca descarga el modelo de embeddings (la imagen completa se verifica construyéndola en un equipo). Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
 
 ## Demo de Pyodide (retirada)
 La demo que corría solo el motor de reglas en el navegador (`docs/index.html`, `docs/agente_demo.zip`, `docs/ejemplo.xml` y `scripts/empaquetar_demo.py`) se retiró en la Fase 7B: no representaba al sistema y su modo con la API ya no funcionaba. La reemplaza la *Interfaz web*. Sigue en el historial de git.

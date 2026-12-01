@@ -33,14 +33,14 @@ import argparse
 import os
 import statistics
 import time
-import uuid
 from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from base_temporal import crear_base_temporal
+
 import agente.application.clasificar_con_nlp as nlp
-import agente.composicion as composicion
 from agente.application.registrar_documento import LIMITE_MS, clasificar_documento
 from agente.config import get_settings
 from agente.domain.enums import EstadoLinea, TipoDocumento
@@ -195,40 +195,6 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _base_temporal():
-    """Base vacía y migrada en el servidor de DATABASE_URL, que pasa a apuntar a ella. Devuelve cómo borrarla."""
-    from alembic import command
-    from alembic.config import Config
-    from sqlalchemy import create_engine, text
-    from sqlalchemy.engine import make_url
-
-    from agente.infrastructure.db.session import fabrica_compartida
-
-    original = make_url(get_settings().database_url)
-    nombre = f"agente_medicion_{uuid.uuid4().hex[:12]}"
-    administracion = create_engine(original, isolation_level="AUTOCOMMIT")
-    with administracion.connect() as conexion:
-        conexion.execute(text(f'CREATE DATABASE "{nombre}"'))
-    os.environ["DATABASE_URL"] = original.set(database=nombre).render_as_string(hide_password=False)
-    get_settings.cache_clear()
-    fabrica_compartida.cache_clear()
-    composicion.catalogo_por_defecto.cache_clear()
-    composicion.contexto_por_defecto.cache_clear()
-    alembic = Config(str(RAIZ / "alembic.ini"))
-    alembic.set_main_option("script_location", str(RAIZ / "migrations"))
-    command.upgrade(alembic, "head")
-
-    def borrar():
-        fabrica = fabrica_compartida()
-        fabrica.kw["bind"].dispose()
-        fabrica_compartida.cache_clear()
-        with administracion.connect() as conexion:
-            conexion.execute(text(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)'))
-        administracion.dispose()
-
-    return borrar
-
-
 def simular_cola(n: int) -> int:
     """N facturas sintéticas llegan juntas; un trabajador vacía la cola con las esperas reales de Groq."""
     from agente.application.cola_llm import TrabajadorColaLLM, atender_item, politica_desde
@@ -239,7 +205,7 @@ def simular_cola(n: int) -> int:
     from agente.infrastructure.db.session import fabrica_compartida
     from agente.infrastructure.db.transacciones import RepositorioSQL
 
-    borrar = _base_temporal()
+    borrar = crear_base_temporal()
     try:
         settings = get_settings()
         sembrar_desde_csv(settings.directorio_puc, fabrica_sesiones=fabrica_compartida())

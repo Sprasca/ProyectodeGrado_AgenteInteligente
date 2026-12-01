@@ -28,6 +28,7 @@ from watchdog.observers import Observer
 
 from ...application.puertos.notificaciones import RepositorioNotificaciones
 from ...application.recepcion import ReceptorFacturas
+from ...config import Settings
 from ...domain.enums import TipoNotificacion
 from ...domain.notificaciones import (
     Causa,
@@ -57,6 +58,20 @@ class _Avisos(FileSystemEventHandler):
         # Muchos sistemas escriben un temporal y lo renombran al final: cuenta el destino.
         if not event.is_directory:
             self._encolar(Path(str(event.dest_path)))
+
+
+def observador_segun(settings: Settings) -> Callable[[], Any]:
+    """
+    Cómo se entera el vigilante de los archivos nuevos: los eventos del sistema de archivos (por defecto) o, con
+    VIGILANTE_SONDEO, el observador por sondeo de watchdog cada VIGILANTE_SONDEO_SEGUNDOS (Docker Desktop en Windows
+    no entrega al contenedor los eventos de una carpeta de Windows montada).
+    """
+    if not settings.vigilante_sondeo:
+        return Observer
+    from watchdog.observers.polling import PollingObserver
+
+    segundos = settings.vigilante_sondeo_segundos
+    return lambda: PollingObserver(timeout=segundos)
 
 
 class VigilanteEntrada:

@@ -7,8 +7,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
+from ... import composicion
 from ...application.cola_llm import iniciar_trabajador
 from ...application.conocimiento import precalentar_en_segundo_plano
 from ...config import get_settings
@@ -48,8 +49,11 @@ registrar_manejadores(app)
 
 
 @app.get("/salud")
-def salud() -> dict:
-    return {"estado": "ok"}
+def salud():
+    """Sin token (healthcheck del contenedor): {"estado": "ok"} si la base responde; si no, 503 sin detalles."""
+    if composicion.base_responde():
+        return {"estado": "ok"}
+    return JSONResponse({"estado": "no disponible"}, status_code=503)
 
 
 # Un router por tema (rutas/), en este orden.

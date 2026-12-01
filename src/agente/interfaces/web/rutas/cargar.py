@@ -77,9 +77,7 @@ def _recepcion_automatica(carpetas, usuarios, explorar: str | None) -> dict:
     actual = Path(vigilada.ruta)
     error_explorar = None
     if explorar is None:
-        explorar = (
-            carpetas_casos.relativa_a_la_raiz(actual, limites) if actual.is_relative_to(limites.raiz.resolve()) else ""
-        )
+        explorar = vigilada.relativa or ""
     exploracion = None
     for intento in (explorar, ""):  # si no se puede abrir la pedida, la raíz
         try:
@@ -95,7 +93,7 @@ def _recepcion_automatica(carpetas, usuarios, explorar: str | None) -> dict:
         "maximo_subcarpetas": carpetas_casos.MAXIMO_SUBCARPETAS,
         "raiz": limites.raiz.resolve(),
         "recibidos": limites.excluidas,
-        "historial_carpetas": carpetas_casos.historial_carpetas(carpetas)[:10],
+        "historial_carpetas": carpetas_casos.historial_carpetas(carpetas, limites)[:10],
         "nombres": usuarios_casos.nombres_por_id(usuarios),
     }
 

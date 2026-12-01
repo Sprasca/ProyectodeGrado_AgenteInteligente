@@ -70,6 +70,27 @@ def test_salud(cliente):
     assert r.json() == {"estado": "ok"}
 
 
+def test_salud_sin_base_responde_503_sin_detalles(cliente, monkeypatch):
+    import agente.composicion as composicion
+
+    monkeypatch.setattr(composicion, "base_responde", lambda: False)
+    r = cliente.get("/salud")
+    assert r.status_code == 503
+    assert r.json() == {"estado": "no disponible"}
+
+
+def test_la_base_no_responde_si_no_hay_servidor(monkeypatch):
+    """base_responde() con una DATABASE_URL a la que nadie escucha: False, sin lanzar el error."""
+    import agente.composicion as composicion
+    from agente.infrastructure.db import session
+
+    monkeypatch.undo()  # vuelve a la base_responde real (el conftest la reemplaza en las pruebas unitarias)
+    fabrica = session.crear_sessionmaker("postgresql+psycopg://nadie:nada@127.0.0.1:9/nada", connect_timeout=2)
+    monkeypatch.setattr(composicion, "fabrica_compartida", lambda: fabrica)
+    assert composicion.base_responde() is False
+    fabrica.kw["bind"].dispose()
+
+
 def test_clasificar_guarda_y_devuelve_id(cliente, repo):
     r = _subir(cliente, **SIN_NLP)
     assert r.status_code == 200

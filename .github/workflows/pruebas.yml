@@ -63,3 +63,31 @@ jobs:
 
       - name: Pruebas de integración
         run: uv run pytest -m integracion
+
+  # Construye la imagen del Dockerfile (sin publicarla) para detectar si se rompe. Sin el modelo de embeddings
+  # (DESCARGAR_MODELO=false): el CI nunca lo descarga; la imagen completa se verifica construyéndola en un equipo.
+  imagen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir la imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: agente-puc:ci
+          build-args: DESCARGAR_MODELO=false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # La aplicación se importa dentro de la imagen y alembic está instalado (sin base ni red).
+      - name: Comprobar la imagen
+        run: >-
+          docker run --rm -e JWT_SECRETO=secreto-de-ci-solo-para-pruebas-0123456789abcdef agente-puc:ci
+          sh -c 'python -c "import agente.api.main" && alembic --help > /dev/null'

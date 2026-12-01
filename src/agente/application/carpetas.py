@@ -5,6 +5,11 @@
   (el vigilante mueve los archivos de esa carpeta: no puede ser cualquiera del servidor) y nunca la de recibidos
   o la de no recibidos (ni una de sus subcarpetas). Se guarda en la base; el vigilante, que es otro proceso, la
   vuelve a leer en cada revisión y cambia de carpeta sin reiniciarse.
+
+Se guarda RELATIVA a la raíz ('' es la raíz) y cada proceso la ubica con su propia RAIZ_CARPETAS_VIGILADAS: la misma
+base sirve en la instalación con Docker (raíz /facturas) y en el modo de desarrollo (una carpeta de Windows). Una
+absoluta guardada antes de la migración 0016 vale si queda dentro de la raíz de este proceso; si no (o si es de otro
+sistema, como C:/... dentro de Linux), se ignora con un ERROR y se vigila DIRECTORIO_ENTRADA.
 """
 
 from __future__ import annotations
@@ -12,7 +17,8 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ..config import Settings
 from ..domain.errors import CarpetaInvalidaError, RutaNoPermitidaError
@@ -73,6 +79,25 @@ def _resolver(ruta: str, limites: LimitesCarpetas) -> Path:
                 [f"La carpeta {destino} es donde la recepción automática deja los archivos procesados: no se vigila."]
             )
     return destino
+
+
+def _de_otro_sistema(ruta: str) -> bool:
+    """Absoluta en Windows o en Linux, pero no en este sistema (C:/... en Docker, /facturas en Windows)."""
+    texto = ruta.strip()
+    absoluta_en_alguno = PurePosixPath(texto).is_absolute() or PureWindowsPath(texto).is_absolute()
+    return absoluta_en_alguno and not Path(texto).is_absolute()
+
+
+def ubicar(guardada: str, limites: LimitesCarpetas) -> Path:
+    """
+    La carpeta guardada tal como la ve este proceso: relativa a SU raíz o, si es absoluta (guardada antes de la
+    migración 0016), solo si queda dentro de ella. CarpetaInvalidaError si no se puede usar aquí.
+    """
+    if _de_otro_sistema(guardada):
+        raise CarpetaInvalidaError(
+            [f"La carpeta {guardada.strip()} es una ruta de otro sistema (se eligió en el otro modo de instalación)."]
+        )
+    return _resolver(guardada, limites)
 
 
 def carpeta_vigilable(ruta: str, limites: LimitesCarpetas) -> Path:
@@ -141,21 +166,56 @@ def explorar(relativa: str, limites: LimitesCarpetas) -> Exploracion:
     return Exploracion(carpeta, actual, padre, tuple(hijas), recortada)
 
 
-def carpeta_vigilada(repositorio: RepositorioCarpetaVigilada, limites: LimitesCarpetas) -> CarpetaVigilada:
-    """La carpeta elegida vigente; sin ninguna, DIRECTORIO_ENTRADA (sin quién ni cuándo)."""
-    return repositorio.vigente() or CarpetaVigilada(str(limites.predeterminada.resolve()))
+@dataclass(frozen=True)
+class CarpetaEnEsteEntorno:
+    """Una carpeta elegida tal como la ve este proceso (la API o el vigilante, cada uno con su raíz)."""
+
+    ruta: str  # absoluta en este entorno; la guardada tal cual si aquí no se puede ubicar
+    relativa: str | None  # relativa a RAIZ_CARPETAS_VIGILADAS ('' es la raíz); None si aquí no se puede ubicar
+    actualizado_por: int | None = None
+    actualizado_en: datetime | None = None
 
 
-def historial_carpetas(repositorio: RepositorioCarpetaVigilada) -> list[CarpetaVigilada]:
-    """Todas las carpetas elegidas con quién y cuándo, de la más reciente a la más antigua."""
-    return repositorio.historial()
+def en_este_entorno(carpeta: CarpetaVigilada, limites: LimitesCarpetas) -> CarpetaEnEsteEntorno:
+    try:
+        destino = ubicar(carpeta.ruta, limites)
+    except CarpetaInvalidaError:
+        return CarpetaEnEsteEntorno(carpeta.ruta, None, carpeta.actualizado_por, carpeta.actualizado_en)
+    relativa = relativa_a_la_raiz(destino, limites)
+    return CarpetaEnEsteEntorno(str(destino), relativa, carpeta.actualizado_por, carpeta.actualizado_en)
+
+
+def carpeta_vigilada(repositorio: RepositorioCarpetaVigilada, limites: LimitesCarpetas) -> CarpetaEnEsteEntorno:
+    """
+    La que vigila el vigilante: la elegida vigente, ubicada en este entorno; sin ninguna, o si aquí no se puede
+    ubicar, DIRECTORIO_ENTRADA (sin quién ni cuándo).
+    """
+    vigente = repositorio.vigente()
+    if vigente is not None:
+        carpeta = en_este_entorno(vigente, limites)
+        if carpeta.relativa is not None:
+            return carpeta
+    predeterminada = limites.predeterminada.resolve()
+    relativa = (
+        relativa_a_la_raiz(predeterminada, limites) if predeterminada.is_relative_to(limites.raiz.resolve()) else None
+    )
+    return CarpetaEnEsteEntorno(str(predeterminada), relativa)
+
+
+def historial_carpetas(repositorio: RepositorioCarpetaVigilada, limites: LimitesCarpetas) -> list[CarpetaEnEsteEntorno]:
+    """Todas las carpetas elegidas con quién y cuándo, de la más reciente a la más antigua, ubicadas aquí."""
+    return [en_este_entorno(c, limites) for c in repositorio.historial()]
 
 
 def cambiar_carpeta_vigilada(
     repositorio: RepositorioCarpetaVigilada, ruta: str, limites: LimitesCarpetas, *, usuario_id: int
-) -> CarpetaVigilada:
-    """CarpetaInvalidaError si no existe, está fuera de la raíz o es la de recibidos o no recibidos."""
-    return repositorio.cambiar(str(carpeta_vigilable(ruta, limites)), usuario_id=usuario_id)
+) -> CarpetaEnEsteEntorno:
+    """
+    Guarda la carpeta RELATIVA a la raíz. CarpetaInvalidaError si no existe, está fuera de la raíz o es la de
+    recibidos o no recibidos.
+    """
+    relativa = relativa_a_la_raiz(carpeta_vigilable(ruta, limites), limites)
+    return en_este_entorno(repositorio.cambiar(relativa, usuario_id=usuario_id), limites)
 
 
 def carpeta_a_vigilar(repositorio: RepositorioCarpetaVigilada, limites: LimitesCarpetas) -> Path:
@@ -169,7 +229,7 @@ def carpeta_a_vigilar(repositorio: RepositorioCarpetaVigilada, limites: LimitesC
     if vigente is None:
         return limites.predeterminada
     try:
-        return _resolver(vigente.ruta, limites)
+        return ubicar(vigente.ruta, limites)
     except CarpetaInvalidaError as exc:
         log.error(
             "La carpeta vigilada guardada no se puede usar (%s). Se vigila %s.", exc.errores[0], limites.predeterminada

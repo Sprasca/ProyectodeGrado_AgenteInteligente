@@ -97,7 +97,9 @@ def consultar_carpeta_vigilada(carpetas: RepoCarpetaVigilada):
 @router.get("/recepcion/carpeta/historial", dependencies=[Autorizado])
 def historial_carpeta_vigilada(carpetas: RepoCarpetaVigilada):
     """Todas las carpetas elegidas con quién y cuándo, de la más reciente a la más antigua."""
-    return jsonable_encoder([carpeta_vigilada_respuesta(c) for c in carpetas_casos.historial_carpetas(carpetas)])
+    limites = LimitesCarpetas.desde_settings(get_settings())
+    historial = carpetas_casos.historial_carpetas(carpetas, limites)
+    return jsonable_encoder([carpeta_vigilada_respuesta(c) for c in historial])
 
 
 @router.put("/recepcion/carpeta")
