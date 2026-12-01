@@ -188,8 +188,10 @@ vigilante no ven las rutas de Windows (`C:\...`). Por eso `RAIZ_CARPETAS_VIGILAD
 el explorador muestra `/facturas` y sus subcarpetas: el auxiliar puede elegir una de ellas, por ejemplo
 `/facturas/sede_norte`, que en Windows es `C:\FacturasAgente\sede_norte`. Para vigilar otra carpeta del equipo, cambie
 `CARPETA_FACTURAS` en el `.env` y vuelva a ejecutar `docker compose up -d`. Una factura copiada a la carpeta se recibe
-en unos segundos: el vigilante revisa la carpeta cada 5 s (en Docker Desktop, los avisos de archivos nuevos de Windows
-no llegan al contenedor; la revisión sí los encuentra).
+en unos segundos: en Docker Desktop sobre Windows, una carpeta de Windows montada en el contenedor no entrega los
+eventos del sistema de archivos que usa el vigilante, así que `docker-compose.yml` activa `VIGILANTE_SONDEO` en el
+servicio `vigilante`: revisa la carpeta por sondeo cada 2 s (`VIGILANTE_SONDEO_SEGUNDOS`, que se puede cambiar en el
+`.env`).
 
 > **La misma carpeta en los dos modos.** La carpeta elegida se guarda relativa a la raíz: `sede_norte` es
 > `/facturas/sede_norte` en Docker y `C:\FacturasAgente\sede_norte` en el modo de desarrollo si allí
@@ -249,6 +251,7 @@ servicio `db` aunque el `.env` diga `localhost` (el `.env` sirve igual para los 
 | `DIRECTORIO_RECIBIDOS`, `DIRECTORIO_NO_RECIBIDOS` | Adónde mueve la recepción automática los archivos procesados y los que fallan (por defecto, `recibidos/` y `no_recibidos/` dentro de `DIRECTORIO_ENTRADA`) |
 | `RECEPCION_REINTENTOS`, `RECEPCION_ESPERA_INICIAL` | Reintentos ante una causa temporal (3) y espera antes del primero, en segundos (1); la espera se duplica en cada reintento |
 | `RECEPCION_ESPERA_ESTABILIDAD` | Segundos que un archivo debe dejar de cambiar para considerar terminada su copia (1) |
+| `VIGILANTE_SONDEO`, `VIGILANTE_SONDEO_SEGUNDOS` | `false` (por defecto): el vigilante se entera de los archivos nuevos por los eventos del sistema de archivos (watchdog). `true`: usa el observador por sondeo de watchdog (`PollingObserver`), que revisa la carpeta cada `VIGILANTE_SONDEO_SEGUNDOS` (2). Hace falta en Docker Desktop sobre Windows, que no entrega al contenedor los eventos de una carpeta de Windows montada; `docker-compose.yml` lo activa en el servicio `vigilante` |
 | `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CONTRASENA`, `SMTP_REMITENTE`, `SMTP_SEGURIDAD` | Correo de las notificaciones, **opcional**. Solo se activa con `SMTP_HOST` y `SMTP_REMITENTE`; sin ellos, solo la bandeja y ningún error. `SMTP_SEGURIDAD`: `starttls` (por defecto), `ssl` o `ninguna` |
 | `CORREO_INTENTOS`, `CORREO_ESPERA_INICIAL` | Intentos por correo (3) y espera antes del segundo, en segundos (60); la espera se duplica en cada intento |
 | `TAMANO_MAXIMO_DOCUMENTO_MB` | Tamaño máximo de un documento de factura, en MB (10). En la API, uno mayor responde **413** |

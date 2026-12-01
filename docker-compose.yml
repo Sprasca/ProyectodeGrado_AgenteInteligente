@@ -75,6 +75,11 @@ services:
   vigilante:
     <<: *agente
     command: ["python", "scripts/recibir_facturas.py"]
+    environment:
+      <<: *entorno
+      # Docker Desktop en Windows no entrega al contenedor los eventos de la carpeta montada: se observa por sondeo.
+      VIGILANTE_SONDEO: "true"
+      VIGILANTE_SONDEO_SEGUNDOS: ${VIGILANTE_SONDEO_SEGUNDOS:-2}
     depends_on:
       db:
         condition: service_healthy

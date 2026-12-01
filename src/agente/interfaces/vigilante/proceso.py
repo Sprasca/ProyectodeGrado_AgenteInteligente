@@ -44,7 +44,7 @@ from ...composicion import (
     trabajador_por_defecto,
 )
 from ...config import get_settings
-from .vigilante import VigilanteEntrada
+from .vigilante import VigilanteEntrada, observador_segun
 
 
 def construir_receptor(usar_nlp: bool = True) -> ReceptorFacturas:
@@ -68,9 +68,20 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     receptor = construir_receptor(usar_nlp=not args.sin_nlp)
+    settings = get_settings()
+    crear_observador = observador_segun(settings)
+    if settings.vigilante_sondeo:
+        logging.getLogger("agente.recepcion").info(
+            "La carpeta se observa por sondeo cada %g s (VIGILANTE_SONDEO).", settings.vigilante_sondeo_segundos
+        )
 
     if args.una_vez:
-        vigilante = VigilanteEntrada(receptor, intervalo=args.intervalo, carpeta=carpeta_a_vigilar_por_defecto())
+        vigilante = VigilanteEntrada(
+            receptor,
+            intervalo=args.intervalo,
+            carpeta=carpeta_a_vigilar_por_defecto(),
+            crear_observador=crear_observador,
+        )
         vigilante.revisar()
         procesados = vigilante.atender_cola()
         logging.getLogger("agente.recepcion").info("Procesados %d archivos pendientes.", procesados)
@@ -86,7 +97,6 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
             "Cierre diario programado a la HORA_CIERRE guardada en la base (hora de Colombia)."
         )
         tareas.append(cierre.revisar)
-    settings = get_settings()
     if not args.sin_nlp:
         precalentar_en_segundo_plano(settings)
     # La base de conocimiento del PUC se mantiene al día (cuentas, reglas o textos que cambien), cada minuto.
@@ -99,6 +109,7 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
     vigilante = VigilanteEntrada(
         receptor,
         intervalo=args.intervalo,
+        crear_observador=crear_observador,
         tareas=tareas,
         notificaciones=notificaciones_por_defecto(),
         carpeta=carpeta_a_vigilar_por_defecto(),
