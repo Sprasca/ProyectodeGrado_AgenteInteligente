@@ -4,7 +4,7 @@ Proyecto de grado, Ingeniería de Sistemas, Universidad de Cartagena.
 
 El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la interpreta, propone el asiento contable bajo el PUC del Grupo 2 y deja en alerta lo que no clasifica con suficiente confianza.
 
-## Estado: Fase 7C (rediseño visual de la interfaz web) En Pruebas
+## Estado: Fase 8 (calidad y despliegue: Docker y prueba de carga) En Pruebas
 
 | Componente | Estado |
 |---|---|
@@ -26,6 +26,7 @@ El agente recibe la factura electrónica de venta (XML UBL de la DIAN), la inter
 | Notificaciones (RF04): bandeja por usuario, contables y técnicas, atención automática o a mano, correo opcional con reintentos | Listo, con pruebas unitarias y de integración |
 | Interfaz web por rol (Jinja2 y htmx) en `/web`: alertas y revisión en tres pasos, factura legible, cuadre en pantalla, jornada, carga de facturas, reportes, auditoría (RF08), reglas, horario, usuarios y bandeja (ver *Interfaz web*) | Listo, con pruebas |
 | Arquitectura limpia: puertos de la aplicación, raíz de composición, API por routers, vigilante como adaptador de entrada y reglas de dependencia verificadas con import-linter (ver *Arquitectura*) | Listo, con las mismas pruebas de antes |
+| Despliegue con Docker: una imagen para la API, el vigilante y la migración, `docker-compose.yml` con la base, la migración, la API (con healthcheck) y el vigilante, y la carpeta de facturas montada (ver *Instalación con Docker en Windows*) | Listo, verificado desde cero; la imagen se construye en el CI |
 | Asiento de la venta (CU-06): descuentos, varias tarifas de IVA por bienes y servicios, INC, retenciones, redondeo y cuadre de la factura | Listo, con pruebas unitarias y de integración; decisiones del contador pendientes |
 
 > El catálogo de `data/puc/` es una **semilla** de cuentas de ingresos por ventas, **definida por el experto contable** del proyecto. **No corresponde en su totalidad al Decreto 2650 de 1993**: varias cuentas no existen en el decreto y otras existen con otro significado (ver *Catálogo del experto contable y Decreto 2650*). Por decisión del equipo se mantiene como lo definió el experto; alinearlo con el decreto queda como posible trabajo futuro. Las facturas de `tests/fixtures/` son sintéticas, no documentos reales. La carpeta de facturas almacena documentos sintéticos y reales que se usan como ejemplo para las pruebas.
@@ -94,8 +95,11 @@ Arquitectura limpia (manual, 2.3.5 *Mantenibilidad*: "las reglas contables (domi
 6. `uv run ruff check .`, `uv run lint-imports`, `uv run pytest` y `uv run pytest -m integracion`.
 
 ## Requisitos
-- Python 3.12 y [uv](https://docs.astral.sh/uv/)
-- Docker (para PostgreSQL con pgvector)
+Hay dos formas de instalarlo:
+- **Con Docker** (para usar el sistema): solo Docker Desktop. Ver *Instalación con Docker en Windows*.
+- **Desarrollo** (para cambiar el código): Python 3.12, [uv](https://docs.astral.sh/uv/) y Docker solo para PostgreSQL con pgvector. Ver *Puesta en marcha*.
+
+Las dos usan la misma base (el servicio `db` y su volumen): **no las corra al mismo tiempo**. Las dos usan el puerto 8000 y habría dos vigilantes moviendo los mismos archivos.
 
 ## Puesta en marcha
 ```bash
@@ -110,10 +114,125 @@ uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira 
 La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
 pudo (sin internet), la siembra queda hecha igual y basta con `uv run python scripts/indexar_puc.py` después.
 
+`docker compose up -d db` levanta **solo la base**, como siempre: la API, el vigilante y la migración de Docker solo
+arrancan con `docker compose up` sin nombrar un servicio. La base escucha solo en este equipo (`127.0.0.1:5432`).
+
+## Instalación con Docker en Windows
+Para instalar el agente en el computador de la empresa sin instalar Python. Todo corre dentro de Docker: la base de
+datos, la API con la interfaz web y el vigilante de la carpeta de facturas. Los pasos con comandos se escriben en
+**PowerShell** (menú Inicio → escriba *PowerShell* → Enter).
+
+**1. Instalar Docker Desktop.**
+1. Descárguelo de https://www.docker.com/products/docker-desktop/ (botón *Download for Windows*) e instálelo con las
+   opciones que trae marcadas (usa WSL 2). Si lo pide, reinicie el computador.
+2. Abra Docker Desktop y espere a que abajo a la izquierda diga **Engine running**. La primera vez puede pedir aceptar
+   los términos; no hace falta crear una cuenta.
+3. En *Settings → General*, deje marcado **Start Docker Desktop when you sign in to your computer**, para que el agente
+   arranque solo al encender el equipo.
+
+**2. Descargar el proyecto.** En GitHub, botón verde **Code → Download ZIP**. Descomprímalo en una carpeta fija, por
+ejemplo `C:\AgenteContable` (que adentro estén `docker-compose.yml`, `Dockerfile` y `.env.example`).
+
+**3. Crear la carpeta de las facturas**, la que llenará el sistema de facturación electrónica. Por ejemplo
+`C:\FacturasAgente`. Adentro, el agente crea `recibidos` y `no_recibidos`.
+
+**4. Crear el archivo de configuración `.env`.**
+1. En PowerShell, vaya a la carpeta del proyecto y copie el ejemplo:
+   ```powershell
+   cd C:\AgenteContable
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+2. En el Bloc de notas, cambie estas líneas y guarde:
+   - `JWT_SECRETO=` seguido de un texto largo y aleatorio. Genérelo con este comando en PowerShell y pegue lo que
+     imprime (sin espacios):
+     ```powershell
+     $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+     ```
+   - `GROQ_API_KEY=` seguido de la clave de Groq (https://console.groq.com/keys). Sin ella, las facturas que ninguna
+     regla clasifica quedan en alerta sin sugerencia.
+   - Al final, en `# CARPETA_FACTURAS=...`, borre el `#` y ponga la carpeta del paso 3 con `/`:
+     `CARPETA_FACTURAS=C:/FacturasAgente`.
+   - Opcional, **antes del primer arranque**: quite el `#` de `POSTGRES_PASSWORD=` y ponga una contraseña para la base. Cambiarla después
+     no cambia la de una base ya creada. Las demás variables pueden quedar como vienen (ver *Configuración*).
+   - Si los usuarios abrirán la interfaz desde **otros computadores** de la oficina por `http://` (no `localhost`),
+     ponga `SESION_WEB_COOKIE_SEGURA=false`; si no, el navegador no guarda la sesión.
+
+   El archivo `.env` tiene las claves: **nunca lo comparta ni lo suba a internet**. No entra en la imagen de Docker.
+
+**5. Arrancar.** En PowerShell, en la carpeta del proyecto:
+```powershell
+docker compose up -d
+```
+La primera vez construye la imagen (unos minutos y unos 0,7 GB de descarga, incluido el modelo de embeddings), crea la
+base, la migra, carga el catálogo PUC y lo indexa. Luego arrancan la API y el vigilante. Para ver que todo está bien:
+```powershell
+docker compose ps
+```
+`db` y `api` deben decir **healthy**, `vigilante` **Up** y `migrar` **Exited (0)**: terminó su trabajo. Si `api` no
+llega a *healthy*, vea el paso 9.
+
+**6. Crear el primer usuario** (un ADMIN, que luego crea los demás desde la interfaz web). Pide la contraseña dos
+veces y no la muestra:
+```powershell
+docker compose run --rm api python scripts/crear_usuario.py admin --nombre-completo "Nombre Apellido" --rol ADMIN
+```
+
+**7. Abrir la interfaz:** http://localhost:8000/web en el navegador. Desde otro computador de la red:
+`http://<nombre o IP de este equipo>:8000/web` (puede que haya que permitir el puerto 8000 en el firewall de Windows).
+
+**8. La carpeta que vigila el agente.** Dentro de Docker, la carpeta del paso 3 se llama **`/facturas`**: la API y el
+vigilante no ven las rutas de Windows (`C:\...`). Por eso `RAIZ_CARPETAS_VIGILADAS` y `DIRECTORIO_ENTRADA` valen
+`/facturas` (los fija `docker-compose.yml`; lo que diga el `.env` para ellas no aplica en Docker). En *Cargar facturas*,
+el explorador muestra `/facturas` y sus subcarpetas: el auxiliar puede elegir una de ellas, por ejemplo
+`/facturas/sede_norte`, que en Windows es `C:\FacturasAgente\sede_norte`. Para vigilar otra carpeta del equipo, cambie
+`CARPETA_FACTURAS` en el `.env` y vuelva a ejecutar `docker compose up -d`. Una factura copiada a la carpeta se recibe
+en unos segundos: el vigilante revisa la carpeta cada 5 s (en Docker Desktop, los avisos de archivos nuevos de Windows
+no llegan al contenedor; la revisión sí los encuentra).
+
+> **Si antes usó el modo de desarrollo con la misma base:** la carpeta que eligió entonces (una ruta de Windows) queda
+> guardada y dentro de Docker no existe. El vigilante deja un ERROR en su registro y vigila `/facturas`; basta con
+> volver a elegir la carpeta en *Cargar facturas*.
+
+**9. Uso diario.**
+| Para | Comando (en la carpeta del proyecto) |
+|---|---|
+| Ver el estado | `docker compose ps` |
+| Ver los registros de la API o del vigilante | `docker compose logs -f api` o `docker compose logs -f vigilante` (Ctrl+C para salir) |
+| Detener el agente | `docker compose stop` |
+| Volver a arrancarlo | `docker compose up -d` |
+| Actualizar a una versión nueva | Reemplace los archivos del proyecto (conserve el `.env`) y ejecute `docker compose up -d`: reconstruye la imagen y migra la base |
+| Copia de seguridad de la base | `docker compose exec db pg_dump -U agente -Fc agente > respaldo.dump` (guárdela fuera del proyecto: puede tener datos reales) |
+
+`docker compose down` borra los contenedores pero **conserva la base**. **`docker compose down -v` borra también la
+base de datos con todas las transacciones**: no lo use salvo que quiera empezar de cero.
+
+**Puertos.** Si el 8000 o el 5432 ya están ocupados, agregue al `.env` `PUERTO_API=8080` o `PUERTO_DB=5433`.
+
+**Qué hay en la imagen** ([Dockerfile](Dockerfile)): `python:3.12-slim`, las dependencias instaladas con uv desde
+`uv.lock` (sin las de desarrollo), el código, las migraciones, los scripts, `data/puc` y el modelo de embeddings, que
+se descarga al construir para que el sistema arranque sin internet. Corre con un usuario sin privilegios (`agente`).
+Ocupa unos 715 MB (366 MB comprimida). [.dockerignore](.dockerignore) es la lista de lo que entra: nunca `.env`,
+copias de la base, `entrada/`, `datos_reales/`, `docs/` ni la copia descargada del Decreto 2650. Los servicios de
+[docker-compose.yml](docker-compose.yml):
+
+| Servicio | Qué hace | Arranca cuando |
+|---|---|---|
+| `db` | PostgreSQL 16 con pgvector (volumen `pgdata`) | Siempre |
+| `migrar` | `alembic upgrade head` y `scripts/sembrar_puc.py --sincronizar` (que indexa la base de conocimiento), y termina | La base está sana |
+| `api` | API, interfaz web y trabajador de la cola del LLM. Healthcheck: `GET /salud` cada 30 s | La base está sana y `migrar` terminó bien |
+| `vigilante` | Recepción automática (RF01), cierre diario (RF06) y trabajador de la cola del LLM | Igual que `api` |
+
+`api` y `vigilante` se reinician solos si fallan o si se reinicia el equipo. Dentro de Docker, `DATABASE_URL` apunta al
+servicio `db` aunque el `.env` diga `localhost` (el `.env` sirve igual para los dos modos).
+
 ### Configuración (`.env`)
 | Variable | Para qué sirve |
 |---|---|
-| `DATABASE_URL` | Conexión a PostgreSQL |
+| `DATABASE_URL` | Conexión a PostgreSQL (modo de desarrollo; en Docker la arma `docker-compose.yml` con el servicio `db`) |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Usuario, contraseña y base del servicio `db` de Docker (`agente` por defecto). Si los cambia, cambie también `DATABASE_URL` para el modo de desarrollo |
+| `CARPETA_FACTURAS` | Solo Docker: carpeta del equipo que se monta en `/facturas` en la API y el vigilante (por defecto, `./entrada`) |
+| `PUERTO_API`, `PUERTO_DB` | Solo Docker: puertos del equipo para la API (8000) y la base (5432) |
 | `JWT_SECRETO` | Firma de los tokens. **Obligatorio**: sin él (o con menos de 32 caracteres) la API no arranca |
 | `JWT_MINUTOS` | Vigencia del token, en minutos (60 por defecto) |
 | `FUENTE_CATALOGO` | `bd` (por defecto) o `csv` (ver abajo) |
@@ -598,6 +717,13 @@ Al crear o editar una regla:
 - **422** con la lista `errores` si el código está vacío o repetido, no hay palabras clave, o la cuenta no existe o no es de clase 4 con naturaleza CREDITO.
 - **409** con la lista `advertencias` si alguna palabra clave ya está en **otra regla activa que apunta a una cuenta distinta** (y con cuál choca). En ese caso **no se guarda**; para guardarla de todas formas repita la solicitud con `confirmar=true`, y las advertencias quedan en el historial.
 
+## Facturas reales (`datos_reales/`)
+La carpeta `datos_reales/`, en la raíz del proyecto, guarda las **facturas reales** de la prueba de aceptación con el
+contador (que por ahora se hace a mano). **Nunca se suben al repositorio, porque es público**: tienen NIT, nombres y
+valores de clientes reales. `.gitignore` la excluye entera menos `datos_reales/.gitkeep` (para que exista al clonar), y
+`.dockerignore` la deja fuera de la imagen. Antes de un commit, `git status` no debe mostrar nada dentro de ella; si
+alguna vez aparece, no la agregue. Las facturas de `tests/fixtures/` y `facturas/` siguen siendo las de las pruebas.
+
 ## Pruebas
 ```bash
 uv run pytest                    # unitarias: no requieren red, Groq, el modelo de embeddings ni PostgreSQL
@@ -606,7 +732,7 @@ uv run pytest -m integracion     # integración contra PostgreSQL real (DATABASE
 `tests/conftest.py` importa `agente.composicion`, igual que la API y el vigilante, para que los casos de uso tengan sus dependencias por defecto. Las pruebas unitarias fijan `FUENTE_CATALOGO=csv` y su propio `JWT_SECRETO`, y usan usuarios de prueba en memoria (uno por rol). **Ninguna prueba descarga el modelo de embeddings ni llama a Groq, ni arranca el trabajador de la cola por su cuenta** (`COLA_LLM_TRABAJADOR=false`; las de la cola usan un Groq falso y un reloj falso, y las de PostgreSQL ponen a competir dos trabajadores): `tests/conftest.py` reemplaza el contexto de la clasificación inteligente (embeddings falsos y deterministas, un LLM que falla) y el generador por defecto (falla si algo intenta usar el modelo real). Las pruebas que necesitan otro contexto lo inyectan. Las de integración necesitan la base levantada, migrada y sembrada (ver *Puesta en marcha*); si no hay conexión se saltan con un aviso. Crean sus propios usuarios, reglas, cuentas y transacciones con códigos únicos y los borran al terminar. Las de reportes y migraciones crean una **base temporal** en el mismo servidor (`agente_prueba_...`) y la eliminan al terminar: una consolidación toma todas las transacciones aprobadas sin reporte, así que no pueden correr sobre la base de quien las ejecuta. Por eso el usuario de `DATABASE_URL` necesita permiso para crear bases de datos.
 
 ## Integración continua
-Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
+Cada push y pull request ejecuta [.github/workflows/pruebas.yml](.github/workflows/pruebas.yml) en GitHub Actions. El job levanta un servicio PostgreSQL (`pgvector/pgvector:pg16`, usuario, contraseña y base `agente`), define `DATABASE_URL` y un `JWT_SECRETO` de prueba, y corre: `uv sync`, `uv run ruff check .`, `uv run lint-imports` (reglas de dependencia), `uv run pytest`, `uv run alembic upgrade head`, `uv run python scripts/sembrar_puc.py --sin-indexar` (el CI nunca descarga el modelo de embeddings) y `uv run pytest -m integracion`. Un segundo job, en paralelo, **construye la imagen del Dockerfile** sin publicarla y comprueba que la aplicación se importa dentro de ella; la construye con `DESCARGAR_MODELO=false`, porque el CI nunca descarga el modelo de embeddings (la imagen completa se verifica construyéndola en un equipo). Un cambio en `data/puc/` que deje el catálogo inconsistente (códigos repetidos o reglas que apunten a cuentas que no son de ingreso) hace fallar el job.
 
 ## Demo de Pyodide (retirada)
 La demo que corría solo el motor de reglas en el navegador (`docs/index.html`, `docs/agente_demo.zip`, `docs/ejemplo.xml` y `scripts/empaquetar_demo.py`) se retiró en la Fase 7B: no representaba al sistema y su modo con la API ya no funcionaba. La reemplaza la *Interfaz web*. Sigue en el historial de git.
