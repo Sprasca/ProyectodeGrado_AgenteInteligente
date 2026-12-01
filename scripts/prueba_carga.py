@@ -223,7 +223,7 @@ class Resultado:
     clasificada: datetime | None = None
     procesamiento_ms: int | None = None
     cola_ms: int | None = None
-    sin_sugerencia: bool = False
+    sin_sugerencia: str | None = None  # el motivo, si una línea con LLM quedó sin sugerencia
 
     @property
     def punta_a_punta_ms(self) -> float | None:
@@ -248,10 +248,11 @@ def informe(resultados: Sequence[Resultado], titulo: str) -> str:
         )
     estados = Counter(str(r.estado) for r in registrados)
     lineas.append(f"- Estados: {', '.join(f'{e} {c}' for e, c in sorted(estados.items())) or 'ninguno'}.")
-    sin_sugerencia = sum(r.sin_sugerencia for r in resultados)
+    sin_sugerencia = Counter(r.sin_sugerencia for r in resultados if r.sin_sugerencia)
     lineas.append(f"- Errores: {sum(errores.values())}" + (f" ({dict(errores)})" if errores else "") + ".")
     if any(r.factura.con_llm for r in resultados):
-        lineas.append(f"- Facturas con LLM que salieron de la cola sin sugerencia: {sin_sugerencia}.")
+        motivos = f" ({'; '.join(f'{m}: {c}' for m, c in sin_sugerencia.items())})" if sin_sugerencia else ""
+        lineas.append(f"- Facturas con LLM sin sugerencia: {sum(sin_sugerencia.values())}{motivos}.")
     lineas += [
         "",
         "| Medida | Facturas | Promedio | p95 | Máximo | Más de 3 s |",
@@ -347,12 +348,16 @@ def _copiar_a_la_carpeta(entrada: Path, temporal: Path, factura: Factura) -> Non
     os.replace(origen, entrada / origen.name)
 
 
-def _sin_sugerencia(detalle_lineas: Sequence[dict]) -> bool:
-    """Alguna línea que pasó por el LLM quedó sin su sugerencia (salió de la cola por sus límites o un error)."""
-    return any(
-        (linea.get("evidencia") or {}).get("motivo") and not (linea.get("evidencia") or {}).get("llm")
-        for linea in detalle_lineas
-    )
+def _sin_sugerencia(detalle_lineas: Sequence[dict]) -> str | None:
+    """
+    El motivo, si una línea que pasó por el LLM quedó sin sugerencia: salió de la cola por sus límites, falló el LLM
+    o el LLM no propuso una cuenta. None si todas tienen la suya.
+    """
+    for linea in detalle_lineas:
+        evidencia = linea.get("evidencia") or {}
+        if evidencia.get("motivo") and not evidencia.get("llm"):
+            return str(evidencia["motivo"])[:80]
+    return None
 
 
 def correr(args: argparse.Namespace) -> list[Resultado]:
@@ -496,7 +501,7 @@ def _medir(resultados: Sequence[Resultado], entrada: Path) -> None:
         r.clasificada = max(clasificadas) if clasificadas else None
         r.procesamiento_ms = t.duracion_clasificacion_ms
         r.cola_ms = t.duracion_cola_ms
-        r.sin_sugerencia = r.factura.con_llm and _sin_sugerencia(t.detalle_lineas)
+        r.sin_sugerencia = _sin_sugerencia(t.detalle_lineas) if r.factura.con_llm else None
         if r.clasificada is None:
             r.error = r.error or "sin clasificar"
 

@@ -84,6 +84,17 @@ def test_informe_cuenta_por_minuto_los_que_pasan_de_3_s_y_los_errores(carga, cat
     assert carga.estadistica([]) is None
 
 
+def test_informe_dice_por_que_una_factura_con_llm_quedo_sin_sugerencia(carga, catalogo):
+    (factura,) = carga.generar_facturas(1, 1, ("api",), carga.descripciones_por_regla(catalogo))
+    inicio = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
+    detalle = [{"id_linea": "1", "evidencia": {"motivo": "El LLM no propuso una cuenta.", "modelo_llm": "m"}}]
+    r = carga.Resultado(factura, inicio, estado=EstadoTransaccion.EN_ALERTA, clasificada=inicio + timedelta(seconds=2))
+    r.sin_sugerencia = carga._sin_sugerencia(detalle)
+    assert "Facturas con LLM sin sugerencia: 1 (El LLM no propuso una cuenta.: 1)." in carga.informe([r], "prueba")
+    con_llm = [{"id_linea": "1", "evidencia": {"motivo": "pendiente", "llm": {"cuenta": "4145"}}}]
+    assert carga._sin_sugerencia(con_llm) is None
+
+
 def test_no_acepta_una_fraccion_fuera_de_rango(carga, capsys):
     with pytest.raises(SystemExit):
         carga.main(["--fraccion-llm", "1.5"])

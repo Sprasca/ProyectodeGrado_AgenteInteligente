@@ -50,7 +50,7 @@ def test_la_prueba_de_carga_clasifica_todas_y_borra_su_base(carga, capsys):
     assert codigo == 0, salida
     assert "6 de 6 clasificadas" in salida
     assert "Errores: 0." in salida
-    assert "Facturas con LLM que salieron de la cola sin sugerencia: 0." in salida
+    assert "Facturas con LLM sin sugerencia: 0." in salida
     assert "| Punta a punta, por api | 3 |" in salida and "| Punta a punta, por carpeta | 3 |" in salida
     assert _bases_de_carga() == antes  # la base temporal se borró
     assert os.environ.get("DATABASE_URL") == url
