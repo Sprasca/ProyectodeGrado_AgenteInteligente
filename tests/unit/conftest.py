@@ -25,6 +25,14 @@ from agente.interfaces.api.dependencias import (
 from agente.interfaces.web.app import web
 
 
+@pytest.fixture(autouse=True)
+def base_que_responde(monkeypatch):
+    """GET /salud consulta la base (SELECT 1): en las pruebas unitarias, sin PostgreSQL, responde que sí."""
+    import agente.composicion as composicion
+
+    monkeypatch.setattr(composicion, "base_responde", lambda: True)
+
+
 @pytest.fixture
 def entorno_api(catalogo, usuarios_api):
     horario = RepositorioHorarioMemoria()

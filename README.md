@@ -340,7 +340,7 @@ curl http://127.0.0.1:8000/usuarios -H "Authorization: Bearer eyJ..."
 ```
 En http://127.0.0.1:8000/docs el botón **Authorize** pide usuario y contraseña y envía el token en cada llamada.
 
-Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
+Todas las rutas exigen el token, excepto `GET /salud` y `POST /auth/token`. **`GET /salud` es una excepción a propósito**: la usa el healthcheck del contenedor de la API (ver *Instalación con Docker*), que no tiene sesión; responde solo `{"estado": "ok"}` si la base responde a `SELECT 1`, o **503** con `{"estado": "no disponible"}`, sin detalles del error. Sin token, con un token vencido o inválido, o de un usuario inactivo → **401**. Con un rol sin permiso → **403**. El rol se lee de la base en cada petición: desactivar un usuario o cambiarle el rol tiene efecto inmediato.
 
 ### Permisos por rol
 Qué puede hacer cada rol está en un solo lugar, compartido por la API y la interfaz web: [src/agente/application/permisos.py](src/agente/application/permisos.py). Qué permiso exige cada ruta: [src/agente/interfaces/api/permisos.py](src/agente/interfaces/api/permisos.py) y, para las pantallas, [src/agente/interfaces/web/permisos.py](src/agente/interfaces/web/permisos.py).
@@ -358,6 +358,7 @@ Qué puede hacer cada rol está en un solo lugar, compartido por la API y la int
 | Usuarios: `GET`, `POST` y `PUT /usuarios` (crear, desactivar, cambiar rol y correo) | | | ✓ |
 | Notificaciones: ver, contar y marcar como leídas **las propias** (`/notificaciones...`) | ✓ | ✓ | ✓ |
 | Atender a mano **las propias** que no se resuelven solas (`POST /notificaciones/{id}/atender`) | ✓ | ✓ | ✓ |
+| Comprobar que la API y la base responden (`GET /salud`). **Excepción: sin sesión**, para el healthcheck del contenedor; no devuelve datos | Sin token | Sin token | Sin token |
 
 ## Interfaz web
 La misma aplicación sirve la interfaz web en **http://127.0.0.1:8000/web/** con el comando de siempre (`uv run uvicorn agente.api.main:app --reload`); `/` lleva allí. Se entra con el mismo usuario y contraseña de la API y cada rol ve sus pantallas. Usa los mismos casos de uso que la API, con las mismas reglas y los mismos permisos; las pantallas solo presentan.
@@ -404,7 +405,7 @@ Documentación interactiva en http://127.0.0.1:8000/docs.
 
 | Método y ruta | Descripción |
 |---|---|
-| `GET /salud` | Comprobación de vida (sin token) |
+| `GET /salud` | Comprobación de vida (sin token): `{"estado": "ok"}` si la base responde a `SELECT 1`; si no, **503** sin detalles. La usa el healthcheck del contenedor |
 | `POST /auth/token` | Inicio de sesión (OAuth2 con contraseña): devuelve el token JWT |
 | `POST /facturas/clasificar?usar_nlp=true&guardar=true` | Clasifica un `.xml` o `.pdf`. Con `guardar=true` lo registra con el **documento original** (canal `api`) y devuelve su `id`. Número, **CUFE** o archivo (**SHA-256**) repetido → **409**; más grande que `TAMANO_MAXIMO_DOCUMENTO_MB` → **413**; cuenta no sembrada → **409**; base caída → **503**. Una factura sin número recibe `SIN-NUMERO-xxxxxxxx` y queda `EN_ALERTA` |
 | `POST /carpeta/procesar` | Clasifica los archivos de una carpeta dentro de `DIRECTORIO_ENTRADA` (no guarda). Con `recursivo=true` omite `recibidos/` y `no_recibidos/` |
