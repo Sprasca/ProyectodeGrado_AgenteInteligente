@@ -1,0 +1,18 @@
+# Lista de lo que SÍ entra al contexto de la imagen (Dockerfile): todo lo demás queda fuera, en particular
+#   .env (claves: llegan por env_file en docker-compose.yml), copias de la base (*.dump), entrada/ (facturas que
+#   llegan), datos_reales/ (facturas reales de la prueba de aceptación), docs/ (incluido docs/manual), facturas/,
+#   tests/, .git, .venv y .cache (el modelo se descarga al construir).
+*
+
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!src/
+!migrations/
+!scripts/
+!data/
+
+# Dentro de lo permitido: la copia descargada del Decreto 2650 y los archivos de Python compilados.
+data/puc/fuente_oficial/
+**/__pycache__/
+**/*.pyc
