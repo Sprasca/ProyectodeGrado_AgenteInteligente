@@ -110,6 +110,7 @@ class TipoNotificacion(StrEnum):
     CORREO_NO_ENVIADO = "CORREO_NO_ENVIADO"  # RF04 anomalía 2
     # Configuración del LLM inválida, o factura que salió de la cola sin sugerencia.
     LLM_NO_DISPONIBLE = "LLM_NO_DISPONIBLE"
+    TRANSACCION_SIN_TRAZABILIDAD = "TRANSACCION_SIN_TRAZABILIDAD"  # RF08 situación 2
 
 
 class EstadoEnvio(StrEnum):

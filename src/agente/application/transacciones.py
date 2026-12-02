@@ -7,16 +7,23 @@ La API y la interfaz web llaman a estos casos de uso, nunca al repositorio.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from ..domain.asiento import Partida
 from ..domain.documento import DocumentoOriginal
 from ..domain.enums import EstadoTransaccion
 from ..domain.factura import Factura
+from ..domain.notificaciones import aviso_sin_trazabilidad, causa_transaccion_sin_trazabilidad
 from ..domain.transacciones import CriteriosBusqueda
 from . import dependencias
+from .puertos.errores import RepositorioNoDisponibleError
+from .puertos.notificaciones import RepositorioNotificaciones
 from .puertos.transacciones import EventoTransaccion, RepositorioTransacciones, TransaccionRegistrada
+
+log = logging.getLogger("agente.transacciones")
 
 
 def listar_transacciones(
@@ -60,9 +67,33 @@ def factura_del_documento(repositorio: RepositorioTransacciones, id_transaccion:
     return dependencias.leer_documento(documento.contenido, documento.tipo)
 
 
-def eventos_transaccion(repositorio: RepositorioTransacciones, id_transaccion: uuid.UUID) -> list[EventoTransaccion]:
-    """Trazabilidad: quién hizo qué y cuándo, del evento más antiguo al más reciente."""
-    return repositorio.eventos(id_transaccion)
+@dataclass(frozen=True)
+class Trazabilidad:
+    eventos: list[EventoTransaccion]
+    aviso: str | None = None  # RF08 situación 2: la inconsistencia, si la transacción no tiene eventos
+
+
+def consultar_trazabilidad(
+    repositorio: RepositorioTransacciones, notificaciones: RepositorioNotificaciones, id_transaccion: uuid.UUID
+) -> Trazabilidad:
+    """
+    RF08 paso 4. Toda transacción registrada tiene al menos su evento RECIBIDA; si no tiene ninguno (situación 2),
+    la consulta lleva el aviso de la inconsistencia y se crea una alerta técnica para el ADMIN, una sola abierta
+    por transacción. Si la notificación no se puede registrar, la consulta responde igual con el aviso.
+    TransaccionNoEncontradaError si no existe.
+    """
+    eventos = repositorio.eventos(id_transaccion)
+    if eventos:
+        return Trazabilidad(eventos)
+    transaccion = repositorio.obtener(id_transaccion)
+    numero = transaccion.numero_factura if transaccion is not None else str(id_transaccion)
+    jornada = transaccion.fecha_jornada if transaccion is not None else None
+    try:
+        notificaciones.registrar(causa_transaccion_sin_trazabilidad(id_transaccion, numero, jornada))
+    except RepositorioNoDisponibleError as exc:
+        log.error("No se pudo registrar la alerta técnica de la transacción %s sin trazabilidad: %s", numero, exc)
+    log.error("La transacción %s (factura %s) no tiene eventos de trazabilidad.", id_transaccion, numero)
+    return Trazabilidad(eventos, aviso_sin_trazabilidad(numero))
 
 
 def aprobar_transaccion(

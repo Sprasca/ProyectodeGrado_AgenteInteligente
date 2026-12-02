@@ -19,6 +19,7 @@ from ....domain.enums import (
 from ....domain.transacciones import CriteriosBusqueda
 from ..dependencias import (
     Autorizado,
+    RepoNotificaciones,
     Repositorio,
 )
 from ..esquemas import (
@@ -88,9 +89,17 @@ def respuesta_documento(documento: DocumentoOriginal) -> Response:
 
 
 @router.get("/transacciones/{id_transaccion}/eventos", dependencies=[Autorizado])
-def eventos_transaccion(id_transaccion: uuid.UUID, repositorio: Repositorio):
-    """Trazabilidad: quién hizo qué y cuándo, del evento más antiguo al más reciente."""
-    return jsonable_encoder(transacciones.eventos_transaccion(repositorio, id_transaccion))
+def eventos_transaccion(
+    id_transaccion: uuid.UUID, repositorio: Repositorio, notificaciones: RepoNotificaciones, response: Response
+):
+    """
+    Trazabilidad: quién hizo qué y cuándo, del evento más antiguo al más reciente. Sin ningún evento (RF08
+    situación 2), el encabezado X-Trazabilidad: inconsistente avisa la inconsistencia y se alerta al ADMIN.
+    """
+    trazabilidad = transacciones.consultar_trazabilidad(repositorio, notificaciones, id_transaccion)
+    if trazabilidad.aviso:
+        response.headers["X-Trazabilidad"] = "inconsistente"
+    return jsonable_encoder(trazabilidad.eventos)
 
 
 @router.post("/transacciones/{id_transaccion}/aprobar")
