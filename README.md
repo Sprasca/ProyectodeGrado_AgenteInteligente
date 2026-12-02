@@ -109,7 +109,7 @@ cp .env.example .env
 uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 uv sync
 docker compose up -d db
-uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0016)
+uv run alembic upgrade head                          # crea el esquema (migraciones 0001 a 0017)
 uv run python scripts/sembrar_puc.py --sincronizar   # carga la semilla, retira cuentas y reglas obsoletas e indexa (RF03)
 ```
 La primera indexación descarga el modelo de embeddings (unos 0,22 GB) a `.cache/fastembed/`, fuera de git. Si no se
@@ -540,7 +540,7 @@ Documentación interactiva en http://127.0.0.1:8000/docs.
 | `PUT /recepcion/carpeta` | `{"ruta": "proveedor/2026"}` (relativa a `RAIZ_CARPETAS_VIGILADAS`, o absoluta dentro de ella). Solo el auxiliar. Que no existe, fuera de la raíz o la de recibidos o no recibidos → **422**. El vigilante la toma en su próxima revisión |
 | `GET /transacciones?estado=EN_ALERTA` | Lista transacciones. Filtros opcionales y acumulativos (RF08): `estado`, `desde` y `hasta` (fecha de la factura, inclusive), `fecha_jornada`, `cuenta` (código PUC o su comienzo, en alguna partida del asiento) y `adquirente` (NIT o una parte). Rango al revés o cuenta que no es un código PUC → **422** |
 | `GET /transacciones/{id}` | Transacción con sus partidas, CUFE, detalle por línea y, si fue corregida, `asiento_propuesto` y `corregido_en` |
-| `GET /transacciones/{id}/eventos` | Trazabilidad: quién hizo qué, cuándo y por qué |
+| `GET /transacciones/{id}/eventos` | Trazabilidad: quién hizo qué, cuándo y por qué. Una transacción sin eventos (RF08 situación 2) responde la lista vacía con el encabezado `X-Trazabilidad: inconsistente`, el detalle web muestra el aviso y se alerta al ADMIN (`TRANSACCION_SIN_TRAZABILIDAD`, una sola abierta por transacción; migración 0017) |
 | `GET /transacciones/{id}/documento` | El archivo original tal como se recibió; su SHA-256 va en la cabecera `X-Contenido-SHA256` |
 | `POST /transacciones/{id}/aprobar` | Aprueba una transacción `EN_ALERTA` con asiento propuesto. Cuerpo opcional: `{"motivo": "..."}` |
 | `POST /transacciones/{id}/corregir` | Reemplaza las partidas: `{"partidas": [{"cuenta": "1105", "naturaleza": "DEBITO", "valor": 119000}, ...], "motivo": "..."}` |
@@ -693,6 +693,7 @@ Los eventos y el documento original no se borran en cascada con la transacción.
 | `DIRECTORIO_NO_DISPONIBLE` | Técnica | ADMIN | RF01 3.a (p. 23) | Sola, cuando el directorio vuelve |
 | `ERROR_RECEPCION` | Técnica | ADMIN | Error inesperado al recibir un archivo | A mano |
 | `CORREO_NO_ENVIADO` | Técnica | ADMIN | RF04 anomalía 2 (p. 25) | A mano |
+| `TRANSACCION_SIN_TRAZABILIDAD` | Técnica | ADMIN | RF08 situación 2 (p. 29) | A mano |
 
 - **Transacción en alerta para dos roles.** RF04 (p. 25) pide notificar "al contador con el número de la factura, la descripción de la venta y el motivo de la alerta", y RN05 (p. 7) dice que el agente "alerta al auxiliar contable". Se cumplen los dos: para el contador es una notificación para resolver; para el auxiliar es **informativa** (`informativa: true`), la ve pero no puede atenderla ni resolver la transacción (RN06: solo el contador la resuelve).
 - **Bandeja por usuario.** Cada causa es una notificación; cada usuario activo del rol destinatario tiene su copia, con su propio estado de leída o no leída. "Atendida" es de la causa: la ven atendida todos sus destinatarios. Cada usuario solo ve las suyas.

@@ -34,8 +34,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agente}
       POSTGRES_DB: ${POSTGRES_DB:-agente}
     ports:
-      # Solo desde este equipo (la API de Docker llega por la red interna; el desarrollo, por localhost).
+      # Solo desde este equipo (la API de Docker llega por la red interna; el desarrollo, por localhost). En las
+      # dos direcciones de localhost: en Windows, localhost prueba primero ::1 y sin ella cada conexión nueva
+      # espera el tiempo límite antes de pasar a 127.0.0.1.
       - "127.0.0.1:${PUERTO_DB:-5432}:5432"
+      - "[::1]:${PUERTO_DB:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro

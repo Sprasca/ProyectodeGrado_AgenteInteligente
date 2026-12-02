@@ -22,7 +22,7 @@ from ....domain.errors import ErrorDeDominio
 from ....domain.jornada import jornada_de
 from ....domain.transacciones import ESTADOS_CORREGIBLES, ESTADOS_RECHAZABLES, CriteriosBusqueda
 from ...api.autenticacion import RepoUsuarios
-from ...api.dependencias import Catalogo, RepoHorario, Repositorio
+from ...api.dependencias import Catalogo, RepoHorario, RepoNotificaciones, Repositorio
 from ...api.rutas.transacciones import respuesta_documento
 from ..permisos import SesionAutorizada
 from ..plantillas import pagina
@@ -68,7 +68,7 @@ def tabla_del_dia(
     return pagina(request, "transacciones/_del_dia.html", _del_dia(repositorio, horarios, fecha_jornada))
 
 
-def contexto_detalle(id_transaccion: uuid.UUID, repositorio, usuarios, catalogo) -> dict:
+def contexto_detalle(id_transaccion: uuid.UUID, repositorio, usuarios, catalogo, notificaciones) -> dict:
     """Todo lo que muestra el detalle de una transacción (lo comparte la revisión del contador)."""
     transaccion = transacciones.obtener_transaccion(repositorio, id_transaccion)
     if transaccion is None:
@@ -78,11 +78,13 @@ def contexto_detalle(id_transaccion: uuid.UUID, repositorio, usuarios, catalogo)
         factura = transacciones.factura_del_documento(repositorio, id_transaccion)
     except ErrorDeDominio as exc:  # el documento ya no se puede leer: se ofrece descargarlo
         factura, error_factura = None, f"No se pudo leer el documento original: {exc}"
+    trazabilidad = transacciones.consultar_trazabilidad(repositorio, notificaciones, id_transaccion)
     return {
         "t": transaccion,
         "factura": factura,
         "error_factura": error_factura,
-        "eventos": transacciones.eventos_transaccion(repositorio, id_transaccion),
+        "eventos": trazabilidad.eventos,
+        "aviso_trazabilidad": trazabilidad.aviso,
         "nombres": usuarios_casos.nombres_por_id(usuarios),
         "cuentas": {c.codigo: c.nombre for c in catalogo.cuentas},
         "se_puede_aprobar": transaccion.estado is EstadoTransaccion.EN_ALERTA and bool(transaccion.partidas),
@@ -99,8 +101,10 @@ def detalle(
     repositorio: Repositorio,
     usuarios: RepoUsuarios,
     catalogo: Catalogo,
+    notificaciones: RepoNotificaciones,
 ) -> Response:
-    return pagina(request, "transaccion.html", contexto_detalle(id_transaccion, repositorio, usuarios, catalogo))
+    contexto = contexto_detalle(id_transaccion, repositorio, usuarios, catalogo, notificaciones)
+    return pagina(request, "transaccion.html", contexto)
 
 
 @router.get("/transacciones/{id_transaccion}/documento")
