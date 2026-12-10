@@ -295,6 +295,50 @@ uv run python scripts/sembrar_puc.py --sin-indexar  # sin vectorizar la base de 
 
 Si una partida usa una cuenta que no está en la base, guardar o corregir la transacción responde **409**: `La cuenta X no está en la base de datos. Ejecute scripts/sembrar_puc.py.`
 
+### Cuentas por rol: `data/puc/roles_cuentas.csv`
+El agente usa algunas cuentas por su **rol** (la del INC, la de descuentos en venta de servicios…). Con
+`data/puc/roles_cuentas.csv` (columnas `rol,cuenta`) el contador asigna o cambia la cuenta de un rol **sin tocar
+código**:
+
+```csv
+rol,cuenta
+inc,241010
+descuentos_ventas_servicios,417510
+```
+
+- Si un rol está en el CSV, se usa esa cuenta, que debe existir y estar activa en el catálogo. Si no está, el rol se
+  resuelve como siempre (por código preferido o por nombre: caja, bancos, clientes, IVA, `descuentos_ventas` 4175,
+  retenciones…).
+- Roles que **solo** tienen cuenta si el CSV se la asigna: `descuentos_ventas_servicios`, `redondeo`, `cargos_pie`,
+  `anticipos_clientes` y `tributo_<código>`, la cuenta de un tributo de la tabla de la DIAN sin rol propio
+  (`tributo_34` IBUA, `tributo_35` ICUI, …; el IVA, el INC y las retenciones tienen sus roles). Mientras un rol no
+  tenga cuenta, la factura que lo necesita queda `EN_ALERTA` sin asiento y el motivo dice la línea exacta que hay que
+  agregar, por ejemplo `tributo_34,<cuenta>`.
+- Hoy: `inc` → 241010 y `descuentos_ventas_servicios` → 417510. IBUA, ICUI, redondeo, cargos al pie y anticipos no
+  tienen cuenta: los decide el contador.
+- Un rol desconocido, una fila repetida o incompleta, o una cuenta que no existe (o está inactiva) es un error claro
+  que nombra la línea: `sembrar_puc.py` termina sin guardar nada, y la API y el vigilante **no arrancan** con ese
+  mensaje. Si la base no responde, el arranque sigue como siempre (la API responde 503 hasta que vuelva).
+- La API y el vigilante leen el CSV al cargar el catálogo (con `FUENTE_CATALOGO=bd` o `csv`). Después de cambiarlo:
+  `uv run python scripts/sembrar_puc.py --sincronizar` (si la cuenta nueva también se agregó a `cuentas_ventas.csv`,
+  la siembra y valida los roles contra la base) y reiniciar la API y el vigilante. En Docker, `docker compose up -d`
+  hace las dos cosas.
+
+### Diagnóstico de cobertura: `scripts/diagnostico_facturas.py`
+Dice qué impide que cada factura de una carpeta termine con un asiento propuesto, **sin escribir en la base**:
+
+```bash
+uv run python scripts/diagnostico_facturas.py datos_reales/
+uv run python scripts/diagnostico_facturas.py tests/fixtures facturas
+```
+
+Pasa cada XML (también los de un `.zip`) por la clasificación con las reglas (sin LLM) y por el armado del asiento.
+A las líneas sin regla les asigna una cuenta **provisional**, marcada así en el reporte (4135 si la descripción
+parece un bien; 4145 si parece transporte o comunicaciones; 4170 si parece otro servicio, una suscripción o
+entretenimiento), para ver los bloqueos del asiento que quedan detrás de «ninguna regla coincide». Imprime el número,
+el emisor, el estado, los motivos y las partidas de cada factura, y al final los motivos agrupados por tipo, con su
+conteo, y las descripciones sin regla. No imprime datos del adquirente.
+
 ## Clasificación inteligente (RF03)
 1. **Reglas primero.** Una línea con una sola regla ganadora queda `CLASIFICADA` con confianza 1. Una línea `AMBIGUA` (empate entre cuentas) queda para el contador.
 2. **Base de conocimiento (RAG) para las líneas `SIN_REGLA`.** Sus descripciones se vectorizan en un lote y, con pgvector, se recuperan las `RAG_K` cuentas de ingreso (clase 4, naturaleza CRÉDITO) más parecidas.
@@ -383,14 +427,17 @@ Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferenci
 |---|---|---|
 | Base | Débito: caja (`1105`), bancos (`1110`) o clientes (`1306` bienes, `1308` servicios) por el total a pagar. Crédito: el ingreso de cada línea en su cuenta | Como antes de la Fase 6B |
 | Descuento comercial en una línea de **bienes** | Ingreso **bruto** (valor de la línea + descuento) y débito a **4175** por el descuento | 4175 es la cuenta del experto para "Devoluciones, rebajas y descuentos en venta de bienes": el ingreso bruto y el descuento quedan visibles |
-| Descuento en una línea de **servicios** | Ingreso **neto** | El catálogo no tiene cuenta de descuentos en venta de servicios |
-| Descuento comercial **al pie** | Débito a 4175, si todas las líneas son de bienes. Con servicios: `EN_ALERTA` sin asiento | Ídem |
+| Descuento en una línea de **servicios** | Ingreso **bruto** y débito a la cuenta del rol `descuentos_ventas_servicios` (**417510**). Si el rol no tiene cuenta: ingreso **neto** | 417510 "Devoluciones, rebajas y descuentos en venta de servicios", como 4175 para bienes |
+| Descuento comercial **al pie** | Solo bienes: débito a 4175. Solo servicios: débito a 417510. Bienes y servicios: se reparte entre 4175 y 417510 en proporción al ingreso de cada tipo, redondeado a la precisión del descuento; el último tramo (servicios) absorbe el redondeo, así que el total es exacto. Con servicios y sin cuenta para el rol: `EN_ALERTA` sin asiento | Ídem |
+| Descuento **repetido al pie** | Si la factura trae descuento al pie y el valor de cada línea con IVA menos su descuento coincide con la base de su IVA (tolerancia de 1 peso) y la suma de los descuentos de línea es igual al descuento al pie, el emisor informó el valor **antes** del descuento y repitió el descuento al pie: el ingreso va bruto, el descuento se cuenta **una sola vez** y el asiento lleva un aviso (`EN_ALERTA` con el asiento propuesto). Una línea sin IVA no es evidencia ni a favor ni en contra. Si los valores no coinciden con ninguna de las dos lecturas (o no hay cómo distinguirlas): `EN_ALERTA` sin asiento | Lo hacen algunos emisores (almacenes de cadena). Contarlo dos veces inflaría el ingreso y el descuento |
 | Descuento **condicionado** (pronto pago, volumen) | `EN_ALERTA` con el asiento propuesto | Nace cuando se cumple la condición (530530, 530535), no en la factura. Se reconoce por el motivo (`AllowanceChargeReason`) |
 | IVA | Crédito a **24100501** (venta de bienes) o **24100502** (venta de servicios) según la cuenta de ingreso de la línea (4120 y 4135 son bienes; el resto, servicios), **una partida por tarifa** (19 %, 5 %…). Las líneas exentas (0 %) o excluidas (sin IVA) no generan partida; su tarifa queda en el detalle de la línea | Subcuentas del experto en lugar de 241005 |
 | IVA sin detalle por línea | Si todas las líneas son del mismo tipo, el IVA de la factura va a esa subcuenta. Si hay bienes y servicios: `EN_ALERTA` sin asiento | No se puede separar |
-| INC | Crédito a la cuenta del rol `inc` (**241010**). Mientras el catálogo no la tenga: `EN_ALERTA` sin asiento | El catálogo no tiene cuenta para el INC y el Decreto 2650 (1993) es anterior a él |
+| INC | Crédito a la cuenta del rol `inc` (**241010**, en `roles_cuentas.csv`) | 241010 "Impuesto nacional al consumo" se agregó al catálogo: el Decreto 2650 (1993) es anterior al INC |
+| Otro tributo (IBUA `34`, ICUI `35`, …) | Crédito a la cuenta del rol `tributo_<código>`. Mientras el rol no tenga cuenta: `EN_ALERTA` sin asiento, con la línea que hay que agregar en `roles_cuentas.csv` | Decisión del contador |
 | Retenciones informadas | Débito a **170502** (retención en la fuente), **171004** (IVA retenido) y **171010** (ICA retenido); el cobro, por el total menos las retenciones. En contado, siempre; a crédito, según `RETENCIONES_EN_CREDITO` | En contado el dinero llega neto |
-| Otro tributo, otra retención, cargo al pie, anticipo (`PrepaidAmount`) o redondeo (`PayableRoundingAmount`) | `EN_ALERTA` sin asiento, con el motivo | El catálogo no tiene cuenta |
+| Cargo al pie, anticipo (`PrepaidAmount`) o redondeo (`PayableRoundingAmount`) | Cargo: crédito a la cuenta del rol `cargos_pie`. Anticipo: débito a la del rol `anticipos_clientes` (el cliente ya lo pagó). Redondeo: a la del rol `redondeo`, al crédito si suma al total y al débito si resta. Mientras el rol no tenga cuenta: `EN_ALERTA` sin asiento, con la línea que hay que agregar | Decisión del contador |
+| Otra retención | `EN_ALERTA` sin asiento, con el motivo | El catálogo no tiene cuenta |
 | Devoluciones (notas crédito) | **Fuera de este flujo**: una nota crédito es un `CreditNote`, que no se recibe | Para una fase posterior (4175, 24100507, 24100508) |
 
 **Códigos de la DIAN por confirmar** con la tabla de tributos del anexo técnico vigente (el manual cita la Resolución 000227 de 2025): tributos `01` IVA, `03` ICA, `04` INC; retenciones `05` ReteIVA, `06` ReteRenta, `07` ReteICA. Están en `src/agente/domain/factura.py` (`CODIGO_*`). La regla de cuadre del `PayableAmount` también está por confirmar con el anexo.
@@ -403,17 +450,17 @@ Si algo no cuadra, la factura va a `EN_ALERTA` **sin asiento**, con la diferenci
 | `b_descuento_pie.xml` | Descuento al pie, bienes, crédito | D 1306 233.000; D 4175 5.000; C 4135 200.000; C 24100501 38.000 | Aprobada |
 | `c_iva_tarifas.xml` | IVA 19 % y 5 % y una línea exenta, transferencia | D 1110 379.000; C 4135 350.000; C 24100501 19.000 (19 %); C 24100501 10.000 (5 %) | Aprobada |
 | `d_servicios_iva.xml` | Servicios con IVA, crédito | D 1308 595.000; C 4145 500.000; C 24100502 95.000 | Aprobada |
-| `e_inc.xml` | INC 8 % en un restaurante, efectivo | Sin asiento: no hay cuenta para el INC. Con 241010 en el catálogo: D 1105 108.000; C 4140 100.000; C 241010 8.000 | En alerta |
+| `e_inc.xml` | INC 8 % en un restaurante, efectivo | D 1105 108.000; C 4140 100.000; C 241010 8.000 | Aprobada |
 | `f_retenciones_contado.xml` | Retenciones de renta, IVA e ICA, contado | D 1110 1.111.840; D 170502 40.000; D 171004 28.500; D 171010 9.660; C 4155 1.000.000; C 24100502 190.000 | Aprobada |
 | `g_retenciones_credito.xml` | Las mismas retenciones, crédito | `al_recaudo`: D 1308 1.190.000; C 4155 1.000.000; C 24100502 190.000. `registrar`: como F, con 1308 por 1.111.840 | Aprobada |
-| `h_redondeo.xml` | Redondeo de 4 pesos, efectivo | Sin asiento: no hay cuenta de redondeo | En alerta |
+| `h_redondeo.xml` | Redondeo de 4 pesos, efectivo | Sin asiento: el rol `redondeo` no tiene cuenta | En alerta |
 
 **Decisiones del contador:**
 
-1. **Descuento comercial:** 4175 con el ingreso bruto (implementado) o ingreso neto; y qué hacer con los descuentos en venta de servicios.
-2. **Cuenta para el INC:** propuesta 241010 "Impuesto nacional al consumo" (CREDITO), para agregar a `cuentas_ventas.csv`.
+1. **Descuento comercial:** 4175 (bienes) y 417510 (servicios) con el ingreso bruto (implementado) o ingreso neto.
+2. **Cuenta para el INC:** 241010 "Impuesto nacional al consumo" (CREDITO), agregada a `cuentas_ventas.csv` y asignada al rol `inc`.
 3. **Retenciones a crédito:** al recaudo (`RETENCIONES_EN_CREDITO=al_recaudo`, por defecto) o al facturar (`registrar`).
-4. **Cuentas para el redondeo, los cargos al pie y los anticipos.** Hoy van a alerta.
+4. **Cuentas para el IBUA (`tributo_34`), el ICUI (`tributo_35`), otros tributos, el redondeo, los cargos al pie y los anticipos** (roles sin cuenta en `roles_cuentas.csv`). Hoy van a alerta con la línea que hay que agregar.
 5. **111005 "Cuenta corriente":** si conserva el texto del decreto (hoy no, porque su nombre oficial es MONEDA NACIONAL).
 
 ## Recepción automática de facturas (RF01)
@@ -640,7 +687,9 @@ Los eventos y el documento original no se borran en cascada con la transacción.
   | 24100508 | Devoluciones en venta de servicios (DB) | — | No existe en el decreto |
   | 290505 | De clientes | — | No existe en el decreto |
   | 290510 | Sobre contratos | — | No existe en el decreto |
+  | 241010 | Impuesto nacional al consumo | — | No existe en el decreto |
   | 417505 | Descuento obtenido condicionado al volumen (probable) | — | No existe en el decreto |
+  | 417510 | Devoluciones, rebajas y descuentos en venta de servicios | — | No existe en el decreto |
   | 421508 | Alquiler maquinaria y equipo | — | No existe en el decreto |
   | 449002 | Arriendos | — | No existe en el decreto |
   | 510802 | Industria y comercio | — | No existe en el decreto |
@@ -656,7 +705,7 @@ Los eventos y el documento original no se borran en cascada con la transacción.
   | 4175 | DEVOLUCIONES, REBAJAS Y DESCUENTOS EN VENTA DE BIENES | DEVOLUCIONES EN VENTAS (DB) | Existe; el nombre difiere |
   | 530535 | Descuentos concedidos condicionados al volumen no planeados | DESCUENTOS COMERCIALES CONDICIONADOS | Existe; el nombre difiere |
 
-  En total, 23 códigos no existen en el decreto y 6 existen con otro significado. Las demás cuentas del catálogo existen con el mismo nombre, salvo tildes, comas o abreviaturas.
+  En total, 25 códigos no existen en el decreto y 6 existen con otro significado. Las demás cuentas del catálogo existen con el mismo nombre, salvo tildes, comas o abreviaturas.
 
   **Consecuencia en la base de conocimiento.** Una cuenta usa el texto del decreto solo si corresponde a la cuenta del catálogo (`corresponde_al_decreto`):
 
