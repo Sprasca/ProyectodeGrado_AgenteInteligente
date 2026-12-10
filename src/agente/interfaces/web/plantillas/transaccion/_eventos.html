@@ -1,5 +1,6 @@
 {% import "_componentes.html" as ui %}
 {% call ui.tarjeta("Trazabilidad") %}
+{% if aviso_trazabilidad %}<div class="aviso error" role="alert"><p>{{ aviso_trazabilidad }}</p></div>{% endif %}
 {% if eventos %}
 <ol class="linea-tiempo">
   {% for e in eventos %}

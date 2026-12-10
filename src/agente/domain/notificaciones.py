@@ -71,6 +71,8 @@ ESPECIFICACIONES: dict[TipoNotificacion, Especificacion] = {
     TipoNotificacion.CORREO_NO_ENVIADO: Especificacion(T, ((ADMIN, False),), False, por_correo=False),
     # La de clave inválida queda atendida sola cuando el LLM vuelve a responder; el ADMIN también puede atenderlas.
     TipoNotificacion.LLM_NO_DISPONIBLE: Especificacion(T, ((ADMIN, False),), False),
+    # RF08 situación 2: un defecto del sistema; el ADMIN la atiende a mano cuando lo corrige.
+    TipoNotificacion.TRANSACCION_SIN_TRAZABILIDAD: Especificacion(T, ((ADMIN, False),), False),
 }
 
 
@@ -130,6 +132,7 @@ TITULOS: dict[TipoNotificacion, str] = {
     TipoNotificacion.ERROR_RECEPCION: "Alerta técnica: error al recibir un archivo",
     TipoNotificacion.LLM_NO_DISPONIBLE: "Alerta técnica: el LLM no está disponible",
     TipoNotificacion.CORREO_NO_ENVIADO: "Alerta técnica: correo no enviado",
+    TipoNotificacion.TRANSACCION_SIN_TRAZABILIDAD: "Alerta técnica: transacción sin trazabilidad",
 }
 
 
@@ -397,6 +400,35 @@ def causa_correo_no_enviado(envio: EnvioPendiente, intentos: int, error: str) ->
         "error": error,
     }
     return Causa(TipoNotificacion.CORREO_NO_ENVIADO, f"envio:{envio.id}", mensaje, datos)
+
+
+def aviso_sin_trazabilidad(numero_factura: str) -> str:
+    """RF08 situación 2: lo que ve quien consulta una transacción sin eventos de trazabilidad."""
+    return (
+        f"Inconsistencia: la transacción de la factura {numero_factura} no tiene registro de trazabilidad. "
+        "Es un defecto del sistema y se avisó al responsable de mantenimiento."
+    )
+
+
+def causa_transaccion_sin_trazabilidad(
+    transaccion_id: uuid.UUID, numero_factura: str, fecha_jornada: date | None
+) -> Causa:
+    """
+    RF08 situación 2: alerta técnica al ADMIN. La clave es la de la transacción: mientras siga abierta, otra
+    consulta de la misma transacción actualiza esa notificación en lugar de crear otra.
+    """
+    mensaje = (
+        f"ALERTA TÉCNICA: la transacción {transaccion_id} (factura {numero_factura}) no tiene eventos de "
+        "trazabilidad. Es un defecto del sistema: revise el registro de eventos de esa transacción."
+    )
+    return Causa(
+        TipoNotificacion.TRANSACCION_SIN_TRAZABILIDAD,
+        clave_transaccion(transaccion_id),
+        mensaje,
+        {"numero_factura": numero_factura},
+        transaccion_id=transaccion_id,
+        fecha_jornada=fecha_jornada,
+    )
 
 
 def causa_jornada_sin_cierre(jornada: date, mensaje: str, datos: dict[str, Any]) -> Causa:
