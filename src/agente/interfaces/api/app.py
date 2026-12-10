@@ -25,6 +25,8 @@ validar_secreto(get_settings())
 
 @asynccontextmanager
 async def _ciclo_de_vida(_: FastAPI):
+    # Un catálogo inválido (roles_cuentas.csv apunta a una cuenta que no existe...) impide arrancar, con el mensaje.
+    composicion.verificar_catalogo_al_arrancar()
     # El modelo de embeddings se carga en segundo plano al arrancar (RF03: menos de 3 s por clasificación).
     precalentar_en_segundo_plano(get_settings())
     # Trabajador de la cola del LLM (si el vigilante también corre, el candado de la base deja trabajar a uno).

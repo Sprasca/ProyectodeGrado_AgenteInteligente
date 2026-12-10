@@ -303,7 +303,7 @@ def fuente_bd(monkeypatch, repo_catalogo):
     """Simula la base con el repositorio en memoria: cuenta cuántas veces se carga el catálogo."""
     cargas: list[int] = []
 
-    def cargar_desde_bd(_fabrica):
+    def cargar_desde_bd(_fabrica, _roles=None):
         cargas.append(1)
         return repo_catalogo.como_catalogo()
 
@@ -354,7 +354,7 @@ def test_crear_una_cuenta_tambien_invalida_la_cache(cliente, fuente_bd):
 
 
 def test_clasificar_con_fuente_bd_y_base_caida_503(cliente, monkeypatch):
-    def caida(_fabrica):
+    def caida(_fabrica, _roles=None):
         raise RepositorioNoDisponibleError("No hay conexión con PostgreSQL para cargar el catálogo.")
 
     monkeypatch.setenv("FUENTE_CATALOGO", "bd")
@@ -423,6 +423,6 @@ def test_cargar_catalogo_bd_vacio_pide_sembrar(monkeypatch):
         def __exit__(self, *_):
             return False
 
-    monkeypatch.setattr(repositorio, "cargar_catalogo", lambda _sesion: CatalogoPUC([], []))
+    monkeypatch.setattr(repositorio, "cargar_catalogo", lambda _sesion, _roles=None: CatalogoPUC([], []))
     with pytest.raises(RepositorioNoDisponibleError, match="sembrar_puc"):
         cargar_catalogo_bd(lambda: _Sesion())

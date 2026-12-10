@@ -14,6 +14,14 @@ class CatalogoInvalidoError(ErrorDeDominio):
     """El catálogo de data/puc es inconsistente (códigos repetidos, reglas mal dirigidas)."""
 
 
+class RolesCuentasInvalidosError(CatalogoInvalidoError):
+    """data/puc/roles_cuentas.csv nombra un rol desconocido o apunta a una cuenta que no está en el catálogo."""
+
+
+class RolSinCuentaError(CuentaNoExisteError):
+    """Un rol contable no tiene cuenta (ni en roles_cuentas.csv ni por las preferencias del catálogo)."""
+
+
 class FacturaDuplicadaError(ErrorDeDominio):
     """
     Ya existe una transacción con ese número de factura, CUFE o documento (SHA-256).

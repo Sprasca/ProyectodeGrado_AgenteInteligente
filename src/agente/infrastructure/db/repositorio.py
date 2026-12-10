@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,8 +8,9 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ...domain.enums import AccionHistorial, Naturaleza, OrigenRegla
-from ...domain.errors import CatalogoInvalidoError, CuentaNoExisteError
+from ...domain.errors import CatalogoInvalidoError, CuentaNoExisteError, RolesCuentasInvalidosError
 from ...domain.puc import CatalogoPUC, CuentaPUC, ReglaIngreso
+from ..roles_cuentas import catalogo_desde_csv
 from .catalogo import instantanea, registrar_historial, regla_desde_fila
 from .models import CuentaPUCModel, ReglaClasificacionModel
 from .session import crear_sessionmaker
@@ -32,6 +34,8 @@ class ResumenSiembra:
     # Con --sincronizar: cuentas "csv" que ya no están en cuentas_ventas.csv, y las que volvieron.
     cuentas_desactivadas: list[str] = field(default_factory=list)
     cuentas_reactivadas: list[str] = field(default_factory=list)
+    # Los roles de roles_cuentas.csv (rol → cuenta), validados contra las cuentas activas de la base.
+    roles: dict[str, str] = field(default_factory=dict)
 
     @property
     def insertadas(self) -> int:
@@ -180,15 +184,28 @@ def sembrar_desde_csv(
     fabrica_sesiones: sessionmaker[Session] | None = None,
     sincronizar: bool = False,
 ) -> ResumenSiembra:
-    """Lee data/puc (validando el catálogo) y lo siembra en una sola transacción."""
-    catalogo = CatalogoPUC.desde_csv(directorio)
+    """
+    Lee data/puc (validando el catálogo y roles_cuentas.csv) y lo siembra en una sola transacción. Al final valida
+    los roles contra las cuentas activas de la base: si alguno apunta a una cuenta inactiva, RolesCuentasInvalidosError
+    y no se guarda nada.
+    """
+    catalogo = catalogo_desde_csv(directorio)
     fabrica = fabrica_sesiones or crear_sessionmaker()
     with fabrica() as sesion, sesion.begin():
-        return sembrar_catalogo(sesion, catalogo, forzar=forzar, sincronizar=sincronizar)
+        resumen = sembrar_catalogo(sesion, catalogo, forzar=forzar, sincronizar=sincronizar)
+        activas = [
+            CuentaPUC(c.codigo, c.nombre, Naturaleza(c.naturaleza))
+            for c in sesion.scalars(select(CuentaPUCModel).where(CuentaPUCModel.activa))
+        ]
+        resumen.roles = CatalogoPUC(activas, [], catalogo.roles).roles  # solo valida los roles
+        return resumen
 
 
-def cargar_catalogo(sesion: Session) -> CatalogoPUC:
-    """El catálogo vigente: solo las cuentas activas y las reglas activas."""
+def cargar_catalogo(sesion: Session, roles: Mapping[str, str] | None = None) -> CatalogoPUC:
+    """
+    El catálogo vigente: solo las cuentas activas y las reglas activas. roles: los de data/puc/roles_cuentas.csv
+    (cada uno debe apuntar a una cuenta activa: RolesCuentasInvalidosError si no).
+    """
     cuentas = [
         CuentaPUC(c.codigo, c.nombre, Naturaleza(c.naturaleza))
         for c in sesion.scalars(select(CuentaPUCModel).where(CuentaPUCModel.activa))
@@ -197,20 +214,23 @@ def cargar_catalogo(sesion: Session) -> CatalogoPUC:
         ReglaIngreso(r.codigo, r.cuenta_codigo, tuple(r.palabras_clave), r.descripcion)
         for r in sesion.scalars(select(ReglaClasificacionModel).where(ReglaClasificacionModel.activa))
     ]
-    return CatalogoPUC(cuentas, reglas)
+    return CatalogoPUC(cuentas, reglas, roles)
 
 
-def cargar_catalogo_bd(fabrica_sesiones: sessionmaker[Session]) -> CatalogoPUC:
+def cargar_catalogo_bd(fabrica_sesiones: sessionmaker[Session], roles: Mapping[str, str] | None = None) -> CatalogoPUC:
     """
-    Catálogo desde PostgreSQL (cuentas activas y reglas activas).
+    Catálogo desde PostgreSQL (cuentas activas y reglas activas) con los roles de roles_cuentas.csv.
 
     Lanza RepositorioNoDisponibleError si no hay conexión o si la base no tiene cuentas
-    (sin sembrar): en ambos casos la API responde 503 con un mensaje claro.
+    (sin sembrar): en ambos casos la API responde 503 con un mensaje claro. Si roles_cuentas.csv apunta a una
+    cuenta que no está activa en la base, RolesCuentasInvalidosError (el arranque falla con ese mensaje).
     """
     try:
         with fabrica_sesiones() as sesion:
             try:
-                catalogo = cargar_catalogo(sesion)
+                catalogo = cargar_catalogo(sesion, roles)
+            except RolesCuentasInvalidosError:
+                raise
             except (CatalogoInvalidoError, CuentaNoExisteError) as exc:
                 raise RepositorioNoDisponibleError(_mensaje_reglas_invalidas(sesion, exc)) from exc
     except (OperationalError, InterfaceError) as exc:

@@ -36,12 +36,14 @@ from ...application.cola_llm import iniciar_trabajador
 from ...application.conocimiento import IndexacionPeriodica, precalentar_en_segundo_plano
 from ...application.recepcion import ConfiguracionRecepcion, ReceptorFacturas
 from ...composicion import (
+    CatalogoNoArrancaError,
     carpeta_a_vigilar_por_defecto,
     cierre_por_defecto,
     despachador_por_defecto,
     indexacion_por_defecto,
     receptor_por_defecto,
     trabajador_por_defecto,
+    verificar_catalogo_al_arrancar,
 )
 from ...config import get_settings
 from .vigilante import VigilanteEntrada, observador_segun
@@ -67,6 +69,11 @@ def main(argv: list[str] | None = None, crear_cierre: Callable[[], CierreProgram
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        verificar_catalogo_al_arrancar()
+    except CatalogoNoArrancaError as exc:
+        logging.getLogger("agente.recepcion").error("%s", exc)
+        return 1
     receptor = construir_receptor(usar_nlp=not args.sin_nlp)
     settings = get_settings()
     crear_observador = observador_segun(settings)

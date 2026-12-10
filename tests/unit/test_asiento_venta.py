@@ -8,9 +8,9 @@ import pytest
 
 from agente.domain.asiento_venta import verificar_cuadre
 from agente.domain.clasificador import clasificar
-from agente.domain.enums import EstadoTransaccion, Naturaleza
+from agente.domain.enums import EstadoTransaccion
 from agente.domain.factura import AjusteValor, Impuesto
-from agente.domain.puc import CatalogoPUC, CuentaPUC
+from agente.domain.puc import CatalogoPUC
 from agente.infrastructure.dian.parser import parsear_xml
 
 FASE_6B = Path(__file__).resolve().parents[1] / "fixtures" / "fase6b"
@@ -188,20 +188,19 @@ def test_cargos_al_pie_y_anticipos_sin_cuenta_van_a_alerta_sin_asiento(catalogo,
 
 
 def test_e_el_inc_sin_cuenta_en_el_catalogo_va_a_alerta_sin_asiento(catalogo):
-    resultado = clasificar(_factura("e_inc.xml"), catalogo)
+    sin_inc = CatalogoPUC([c for c in catalogo.cuentas if c.codigo != "241010"], list(catalogo.reglas))
+    resultado = clasificar(_factura("e_inc.xml"), sin_inc)
     assert resultado.estado is EstadoTransaccion.EN_ALERTA and resultado.asiento is None
     assert any(
         "impuesto nacional al consumo (INC) por $ 8.000 y el catálogo no tiene cuenta" in m
+        and "agregue en data/puc/roles_cuentas.csv la línea «inc,241010»" in m
         for m in resultado.motivos_alerta
     )
 
 
 def test_e_con_la_cuenta_241010_en_el_catalogo_el_inc_se_registra(catalogo):
-    con_inc = CatalogoPUC(
-        [*catalogo.cuentas, CuentaPUC("241010", "Impuesto nacional al consumo", Naturaleza.CREDITO)],
-        list(catalogo.reglas),
-    )
-    _, partidas = _asiento(con_inc, _factura("e_inc.xml"))
+    assert catalogo.existe("241010")  # data/puc/cuentas_ventas.csv
+    _, partidas = _asiento(catalogo, _factura("e_inc.xml"))
     assert partidas == [
         ("1105", D, Decimal("108000.00"), "Cobro factura FV-6B-E"),
         ("4140", C, Decimal("100000.00"), "Ingreso por venta"),

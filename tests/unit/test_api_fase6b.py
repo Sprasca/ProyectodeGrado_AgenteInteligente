@@ -45,7 +45,11 @@ ESPERADO = {
         "APROBADA_AUTOMATICA",
         [("1308", "DEBITO", "595000.00"), ("4145", "CREDITO", "500000.00"), ("24100502", "CREDITO", "95000.00")],
     ),
-    "e_inc.xml": ("EN_ALERTA", None),
+    # INC con la cuenta del rol inc (241010, data/puc/roles_cuentas.csv).
+    "e_inc.xml": (
+        "APROBADA_AUTOMATICA",
+        [("1105", "DEBITO", "108000.00"), ("4140", "CREDITO", "100000.00"), ("241010", "CREDITO", "8000.00")],
+    ),
     "f_retenciones_contado.xml": (
         "APROBADA_AUTOMATICA",
         [

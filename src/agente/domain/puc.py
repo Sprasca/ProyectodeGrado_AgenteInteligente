@@ -3,6 +3,11 @@
 Las cuentas y reglas las mantiene el contador en los CSV. El dominio no fija
 códigos contables: resuelve caja, bancos, clientes e IVA a partir del catálogo
 cargado (por código preferido o por nombre).
+
+Cuentas por rol (data/puc/roles_cuentas.csv, columnas rol,cuenta): el contador asigna o cambia la cuenta de un rol
+sin tocar código. Si un rol está en el CSV se usa esa cuenta (que debe estar en el catálogo); si no, se resuelve
+como siempre (_PREFERENCIAS). Los roles de ROLES_SOLO_CSV y los tributo_<código> solo tienen cuenta si el CSV se la
+asigna. El CSV lo lee la infraestructura y llega al catálogo ya leído (parámetro roles).
 """
 
 from __future__ import annotations
@@ -11,11 +16,47 @@ import csv
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from .enums import Naturaleza
-from .errors import CatalogoInvalidoError, CuentaNoExisteError
+from .errors import CatalogoInvalidoError, CuentaNoExisteError, RolesCuentasInvalidosError, RolSinCuentaError
+
+ARCHIVO_ROLES = "data/puc/roles_cuentas.csv"
+
+# Roles sin cuenta por defecto: solo la tienen si roles_cuentas.csv se la asigna (decisión del contador).
+ROLES_SOLO_CSV = frozenset({"descuentos_ventas_servicios", "redondeo", "cargos_pie", "anticipos_clientes"})
+
+# tributo_<código>: la cuenta de un tributo de la tabla de tributos de la DIAN (cac:TaxScheme/cbc:ID) que no tiene
+# rol propio. El IVA (01), el INC (04) y las retenciones (05, 06, 07) tienen sus roles: iva_bienes, iva_servicios,
+# inc y retencion_*.
+_RE_ROL_TRIBUTO = re.compile(r"tributo_([0-9A-Za-z]{2})")
+_TRIBUTOS_CON_ROL_PROPIO = {
+    "01": "iva_bienes e iva_servicios",
+    "04": "inc",
+    "05": "retencion_iva",
+    "06": "retencion_fuente",
+    "07": "retencion_ica",
+}
+
+# Nombres de tributos verificados en el anexo técnico de la factura electrónica de venta (versión 1.9, Resolución
+# 000165 de 2023; conceptos DIAN 1124 y 1144 de 2023 sobre los impuestos saludables). Los demás se nombran por su
+# código.
+NOMBRES_TRIBUTO = {
+    "34": "IBUA, impuesto a las bebidas ultraprocesadas azucaradas",
+    "35": "ICUI, impuesto a los comestibles ultraprocesados",
+}
+
+
+def rol_tributo(codigo: str) -> str:
+    """El rol de la cuenta de un tributo de la DIAN: tributo_34 (IBUA), tributo_35 (ICUI)..."""
+    return f"tributo_{codigo}"
+
+
+def linea_roles(rol: str, cuenta: str = "<cuenta>") -> str:
+    """La línea de roles_cuentas.csv que asigna la cuenta al rol (texto para los motivos de alerta)."""
+    return f"{rol},{cuenta}"
 
 
 @dataclass(frozen=True)
@@ -110,7 +151,9 @@ class CatalogoPUC:
         "descuentos_ventas": (("4175",), ("rebajas y descuentos en venta", "devoluciones en ventas")),
     }
 
-    def __init__(self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso]) -> None:
+    def __init__(
+        self, cuentas: list[CuentaPUC], reglas: list[ReglaIngreso], roles: Mapping[str, str] | None = None
+    ) -> None:
         repetidos = sorted(codigo for codigo, n in Counter(c.codigo for c in cuentas).items() if n > 1)
         if repetidos:
             raise CatalogoInvalidoError(
@@ -127,6 +170,31 @@ class CatalogoPUC:
                     f"clase {cuenta.clase}, {cuenta.naturaleza}); una regla de ingreso debe apuntar "
                     "a una cuenta de clase 4 con naturaleza CREDITO. Revise data/puc/reglas_ingreso.csv."
                 )
+        self._roles = self._validar_roles(roles or {})
+
+    def _validar_roles(self, roles: Mapping[str, str]) -> dict[str, str]:
+        """Cada rol de roles_cuentas.csv debe ser conocido y apuntar a una cuenta del catálogo (las activas)."""
+        errores: list[str] = []
+        for rol, cuenta in roles.items():
+            if m := _RE_ROL_TRIBUTO.fullmatch(rol):
+                if propio := _TRIBUTOS_CON_ROL_PROPIO.get(m.group(1)):
+                    errores.append(f"el rol {rol!r} no se usa: el tributo {m.group(1)} tiene su propio rol ({propio})")
+                    continue
+            elif rol not in self._PREFERENCIAS and rol not in ROLES_SOLO_CSV:
+                errores.append(f"el rol {rol!r} no existe")
+                continue
+            if cuenta not in self._cuentas:
+                errores.append(
+                    f"el rol {rol!r} apunta a la cuenta {cuenta}, que no existe en el catálogo o está inactiva "
+                    "(agréguela a data/puc/cuentas_ventas.csv o corrija la línea "
+                    f"«{linea_roles(rol, cuenta)}»)"
+                )
+        if errores:
+            conocidos = ", ".join(sorted({*self._PREFERENCIAS, *ROLES_SOLO_CSV, "tributo_<código>"}))
+            raise RolesCuentasInvalidosError(
+                f"{ARCHIVO_ROLES} no es válido: {'; '.join(errores)}. Roles conocidos: {conocidos}."
+            )
+        return dict(roles)
 
     @property
     def cuentas(self) -> tuple[CuentaPUC, ...]:
@@ -135,6 +203,11 @@ class CatalogoPUC:
     @property
     def reglas(self) -> tuple[ReglaIngreso, ...]:
         return tuple(self._reglas)
+
+    @property
+    def roles(self) -> dict[str, str]:
+        """Los roles asignados en roles_cuentas.csv (rol → cuenta)."""
+        return dict(self._roles)
 
     def existe(self, codigo: str) -> bool:
         return codigo in self._cuentas
@@ -146,7 +219,16 @@ class CatalogoPUC:
             raise CuentaNoExisteError(f"La cuenta {codigo} no existe en el catálogo PUC.") from None
 
     def resolver(self, rol: str) -> str:
-        """Devuelve el código de cuenta para un rol operativo según el catálogo actual."""
+        """
+        Devuelve el código de cuenta para un rol operativo: la de roles_cuentas.csv si el rol está allí; si no, la
+        de las preferencias del catálogo actual. RolSinCuentaError si no hay ninguna.
+        """
+        if rol in self._roles:
+            return self._roles[rol]
+        if rol in ROLES_SOLO_CSV or _RE_ROL_TRIBUTO.fullmatch(rol):
+            raise RolSinCuentaError(
+                f"El rol {rol!r} no tiene cuenta: agregue en {ARCHIVO_ROLES} la línea «{linea_roles(rol)}»."
+            )
         if rol not in self._PREFERENCIAS:
             raise CuentaNoExisteError(f"Rol contable desconocido: {rol!r}")
         codigos, fragmentos = self._PREFERENCIAS[rol]
@@ -157,10 +239,17 @@ class CatalogoPUC:
             nombre = normalizar(cuenta.nombre)
             if any(frag in nombre for frag in fragmentos):
                 return cuenta.codigo
-        raise CuentaNoExisteError(
+        raise RolSinCuentaError(
             f"No hay cuenta para el rol {rol!r} en el catálogo actual. "
-            f"Actualice data/puc/cuentas_ventas.csv."
+            f"Actualice data/puc/cuentas_ventas.csv o agregue en {ARCHIVO_ROLES} la línea «{linea_roles(rol)}»."
         )
+
+    def cuenta_de_rol(self, rol: str) -> str | None:
+        """La cuenta del rol, o None si no tiene (resolver() sin excepción)."""
+        try:
+            return self.resolver(rol)
+        except RolSinCuentaError:
+            return None
 
     # Ingresos por venta de bienes (agropecuario e industrias manufactureras / comercio).
     _PREFIJOS_INGRESO_BIENES = ("4120", "4135")
@@ -191,12 +280,10 @@ class CatalogoPUC:
         return self.resolver("iva_bienes" if bienes else "iva_servicios")
 
     @classmethod
-    def desde_csv(cls, directorio: Path) -> CatalogoPUC:
+    def desde_csv(cls, directorio: Path, roles: Mapping[str, str] | None = None) -> CatalogoPUC:
+        """Cuentas y reglas de data/puc. roles: los de roles_cuentas.csv, ya leídos por la infraestructura."""
         with (directorio / "cuentas_ventas.csv").open(encoding="utf-8", newline="") as f:
-            cuentas = [
-                CuentaPUC(r["codigo"], r["nombre"], Naturaleza(r["naturaleza"]))
-                for r in csv.DictReader(f)
-            ]
+            cuentas = [CuentaPUC(r["codigo"], r["nombre"], Naturaleza(r["naturaleza"])) for r in csv.DictReader(f)]
         with (directorio / "reglas_ingreso.csv").open(encoding="utf-8", newline="") as f:
             reglas = [
                 ReglaIngreso(
@@ -207,4 +294,4 @@ class CatalogoPUC:
                 )
                 for r in csv.DictReader(f)
             ]
-        return cls(cuentas, reglas)
+        return cls(cuentas, reglas, roles)

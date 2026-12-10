@@ -7,6 +7,11 @@ cuentas_ventas.csv (y reactiva las que vuelvan), las reglas de origen "csv" que 
 reglas_ingreso.csv y las reglas de cuentas inactivas. Nunca toca las cuentas ni las reglas que creó
 el contador por la API, salvo una regla suya cuya cuenta quedó inactiva.
 
+También carga data/puc/roles_cuentas.csv (la cuenta de cada rol: inc, descuentos_ventas_servicios, tributo_34...) y
+lo valida contra las cuentas activas de la base: si un rol apunta a una cuenta que no existe o está inactiva, termina
+con el mensaje y no guarda nada. Informa los roles cargados. La API y el vigilante lo leen al cargar el catálogo:
+después de cambiarlo, reinícielos.
+
 Uso:
     uv run python scripts/sembrar_puc.py
     uv run python scripts/sembrar_puc.py --forzar
@@ -18,9 +23,11 @@ Si el modelo de embeddings no está disponible, lo informa y la siembra queda he
 """
 
 import argparse
+import sys
 
 from agente.composicion import indexacion_por_defecto
 from agente.config import get_settings
+from agente.domain.errors import RolesCuentasInvalidosError
 from agente.infrastructure.conocimiento.embeddings import ErrorEmbeddings
 from agente.infrastructure.db.repositorio import ResumenSiembra, sembrar_desde_csv
 from agente.infrastructure.db.transacciones import RepositorioNoDisponibleError
@@ -49,6 +56,8 @@ def _informe(resumen: ResumenSiembra, forzar: bool, sincronizar: bool = False) -
             lineas.append(f"{titulo} ({len(codigos)}): {', '.join(codigos) or 'ninguna'}.")
         desactivadas = ", ".join(resumen.reglas_desactivadas) or "ninguna"
         lineas.append(f"Reglas desactivadas por --sincronizar ({len(resumen.reglas_desactivadas)}): {desactivadas}.")
+    roles = ", ".join(f"{rol} → {cuenta}" for rol, cuenta in sorted(resumen.roles.items())) or "ninguno"
+    lineas.append(f"Cuentas por rol (data/puc/roles_cuentas.csv): {roles}.")
     return "\n".join(lineas)
 
 
@@ -67,7 +76,10 @@ def main(argv: list[str] | None = None) -> ResumenSiembra:
     )
     parser.add_argument("--sin-indexar", action="store_true", help="no vectoriza la base de conocimiento del PUC")
     args = parser.parse_args(argv)
-    resumen = sembrar_desde_csv(get_settings().directorio_puc, forzar=args.forzar, sincronizar=args.sincronizar)
+    try:
+        resumen = sembrar_desde_csv(get_settings().directorio_puc, forzar=args.forzar, sincronizar=args.sincronizar)
+    except RolesCuentasInvalidosError as exc:
+        sys.exit(f"No se sembró nada: {exc}")
     print(_informe(resumen, args.forzar, args.sincronizar))
     if not args.sin_indexar:
         try:

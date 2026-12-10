@@ -30,6 +30,7 @@ from .application.registrar_documento import clasificar_documento, guardar_docum
 from .config import Settings, get_settings
 from .domain.documento import DocumentoOriginal, DocumentoRegistrado
 from .domain.enums import CanalRecepcion, TipoDocumento
+from .domain.errors import CatalogoInvalidoError
 from .domain.puc import CatalogoPUC
 from .infrastructure.db.catalogo import RepositorioCatalogoSQL
 from .infrastructure.db.jornada import RepositorioHorarioSQL
@@ -38,8 +39,9 @@ from .infrastructure.db.recepcion import RepositorioCarpetaVigiladaSQL
 from .infrastructure.db.reportes import RepositorioReportesSQL
 from .infrastructure.db.repositorio import cargar_catalogo_bd
 from .infrastructure.db.session import fabrica_compartida
-from .infrastructure.db.transacciones import RepositorioSQL
+from .infrastructure.db.transacciones import RepositorioNoDisponibleError, RepositorioSQL
 from .infrastructure.db.usuarios import RepositorioUsuariosSQL
+from .infrastructure.roles_cuentas import catalogo_desde_csv, roles_de
 
 # --- catálogo y contexto de la clasificación -------------------------------------------------------------------
 
@@ -53,13 +55,32 @@ def catalogo_por_defecto() -> CatalogoPUC:
       contador. Sin conexión lanza RepositorioNoDisponibleError (la API responde 503).
     - "csv": data/puc/*.csv (pruebas unitarias y uso sin base de datos).
 
-    Queda en caché; invalidar_catalogo() la limpia cada vez que cambia una cuenta o regla.
+    En los dos casos, con las cuentas por rol de data/puc/roles_cuentas.csv. Queda en caché;
+    invalidar_catalogo() la limpia cada vez que cambia una cuenta o regla.
     Un error no se guarda en caché: la siguiente llamada vuelve a intentar.
     """
     settings = get_settings()
     if settings.fuente_catalogo == "csv":
-        return CatalogoPUC.desde_csv(settings.directorio_puc)
-    return cargar_catalogo_bd(fabrica_compartida())
+        return catalogo_desde_csv(settings.directorio_puc)
+    return cargar_catalogo_bd(fabrica_compartida(), roles_de(settings.directorio_puc))
+
+
+class CatalogoNoArrancaError(RuntimeError):
+    """El catálogo es inválido (por ejemplo, roles_cuentas.csv apunta a una cuenta que no existe): no se arranca."""
+
+
+def verificar_catalogo_al_arrancar() -> None:
+    """
+    Al arrancar la API o el vigilante: si el catálogo es inválido (roles_cuentas.csv apunta a una cuenta que no
+    existe o está inactiva, un rol desconocido...), CatalogoNoArrancaError con el mensaje. Si la base no responde,
+    no impide el arranque: la API responde 503 hasta que vuelva, como siempre.
+    """
+    try:
+        catalogo_por_defecto()
+    except CatalogoInvalidoError as exc:
+        raise CatalogoNoArrancaError(f"El agente no arranca: {exc}") from exc
+    except RepositorioNoDisponibleError:
+        return
 
 
 def invalidar_catalogo() -> None:
